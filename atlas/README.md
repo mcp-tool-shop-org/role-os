@@ -1,15 +1,14 @@
 # role-os: how it works
 
-Mapped at 2026-11-11 from commit 43e187e by Atlas 1.26.0.
+Mapped at 2026-12-05 from commit f1b71fc by Atlas 1.28.0.
 
 ## What this is
 
 15 parts, mostly JavaScript (170 files), Python (30), Astro (2), CSS (2), HTML (2) and TypeScript (2). Work enters through 4 doors; the busiest is CI, which reaches 4 parts. It publishes to npm. It deploys a site to GitHub Pages. People run roleos.
 
-## What changed since 2026-10-14 (bd32c74)
+## What changed since 2026-11-11 (43e187e)
 
-- test/live-tool-contracts.test.mjs is now read by tools/conformance-dataset/live-tools/RECEIPT.md.
-- 1 file changed content, across 1 part.
+Nothing structural changed since 2026-11-11; 2 files changed content.
 
 ## What comes in
 
@@ -85,7 +84,7 @@ No two parts export a helper that looks alike.
 
 ## Hand-authored
 
-People write .github/, .role-os/, assets/, design/, examples/, the repository root, site/, specs/ and starter-pack/; 16 writes with paths built at run time may land here.
+People write .github/, design/, examples/, the repository root, site/, specs/ and starter-pack/. The data in .role-os/ and assets/ is written by no code this map names; 16 writes with paths built at run time may land here.
 
 ## Where to start
 
