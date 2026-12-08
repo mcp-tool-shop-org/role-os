@@ -120,8 +120,11 @@ const DOMAIN_TEMPLATES = {
  * @returns {object} Swarm manifest
  */
 export function generateSwarmManifest(cwd, options = {}) {
-  const repoType = options.repoType || detectRepoType(cwd);
-  const templates = DOMAIN_TEMPLATES[repoType] || DOMAIN_TEMPLATES.cli;
+  const rawType = options.repoType || detectRepoType(cwd);
+  const repoType = (typeof rawType === "string" && Object.hasOwn(DOMAIN_TEMPLATES, rawType))
+    ? rawType
+    : "cli";
+  const templates = DOMAIN_TEMPLATES[repoType];
 
   // Build domains from templates
   const domains = templates.map((tmpl, idx) => ({

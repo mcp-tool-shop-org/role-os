@@ -149,7 +149,7 @@ export function validateRequest(request) {
   }
 
   // Output mode
-  if (request.output_mode && !VALID_OUTPUT_MODES.includes(request.output_mode)) {
+  if (request.output_mode !== undefined && !VALID_OUTPUT_MODES.includes(request.output_mode)) {
     issues.push(`output_mode must be one of: ${VALID_OUTPUT_MODES.join(", ")}`);
   }
 
@@ -172,12 +172,12 @@ export function validateRequest(request) {
   }
 
   // Novelty bias
-  if (request.novelty_bias && !VALID_NOVELTY_BIAS.includes(request.novelty_bias)) {
+  if (request.novelty_bias !== undefined && !VALID_NOVELTY_BIAS.includes(request.novelty_bias)) {
     issues.push(`novelty_bias must be one of: ${VALID_NOVELTY_BIAS.join(", ")}`);
   }
 
   // Evidence mode
-  if (request.evidence_mode && !VALID_EVIDENCE_MODES.includes(request.evidence_mode)) {
+  if (request.evidence_mode !== undefined && !VALID_EVIDENCE_MODES.includes(request.evidence_mode)) {
     issues.push(`evidence_mode must be one of: ${VALID_EVIDENCE_MODES.join(", ")}`);
   }
 

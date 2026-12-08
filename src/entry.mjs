@@ -58,7 +58,7 @@ const PACK_MEDIUM_THRESHOLD = 0.3;    // decent match → use pack as fallback
  * @returns {EntryDecision}
  */
 export function decideEntry(taskDescription, options = {}) {
-  if (!taskDescription || taskDescription.trim().length === 0) {
+  if (typeof taskDescription !== "string" || taskDescription.trim().length === 0) {
     return {
       level: "free-routing",
       reason: "No task description provided — defaulting to free routing.",

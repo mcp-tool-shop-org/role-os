@@ -86,9 +86,19 @@ export function gate({ role, input, registryEntry, quotaState, haltState, classi
   // Quota check (R3 in the policy): if accepting this dispatch would exceed the workload
   // quota, fail open. We compute share-if-added — the cap is "share AFTER this dispatch",
   // so the gate's decision itself is what enforces the cap (no race with later increments).
-  const window = Math.max(1, quotaState?.window ?? 0);
-  const used = Math.max(0, quotaState?.used ?? 0);
-  const shareIfAdd = (used + 1) / window;
+  const rawWindow = quotaState?.window;
+  const rawUsed = quotaState?.used;
+  const quotaValid =
+    typeof rawWindow === "number" && Number.isFinite(rawWindow) && rawWindow > 0 &&
+    typeof rawUsed === "number" && Number.isFinite(rawUsed) && rawUsed >= 0;
+  if (!quotaValid) {
+    return failOpen(
+      "quota_exhausted",
+      `invalid quota state (used=${rawUsed}, window=${rawWindow})`,
+      { quotaOk: false },
+    );
+  }
+  const shareIfAdd = (rawUsed + 1) / rawWindow;
   const quotaOk = shareIfAdd <= registryEntry.workload_quota;
   if (!quotaOk) {
     return failOpen(
@@ -182,21 +192,27 @@ export function defaultOodFn(input, version /*, entry */) {
   const emb = input && Array.isArray(input.embedding) ? input.embedding : null;
   const centroid = Array.isArray(version.exam_centroid) ? version.exam_centroid : null;
   if (!emb || !centroid || emb.length === 0 || emb.length !== centroid.length) return true;
-  const floor = typeof version.ood_floor === "number" ? version.ood_floor : 0.4;
+  if (!emb.every((x) => typeof x === "number" && Number.isFinite(x))
+      || !centroid.every((x) => typeof x === "number" && Number.isFinite(x))) return true;
+  const floor = typeof version.ood_floor === "number" && Number.isFinite(version.ood_floor) ? version.ood_floor : 0.4;
   return cosineSimilarity(emb, centroid) < floor;
 }
 
 export const defaultClassifier = { scoreFn: defaultScoreFn, oodFn: defaultOodFn };
 
-/** Cosine similarity in [-1, 1]. Returns 0 for zero-norm vectors. */
+/** Cosine similarity in [-1, 1]. Returns 0 for zero-norm or non-finite vectors. */
 export function cosineSimilarity(a, b) {
   let dot = 0, na = 0, nb = 0;
   for (let i = 0; i < a.length; i++) {
     const x = a[i], y = b[i];
+    if (typeof x !== "number" || typeof y !== "number" || !Number.isFinite(x) || !Number.isFinite(y)) return 0;
     dot += x * y;
     na += x * x;
     nb += y * y;
   }
   if (na === 0 || nb === 0) return 0;
-  return dot / Math.sqrt(na * nb);
+  const denom = Math.sqrt(na) * Math.sqrt(nb);
+  if (!Number.isFinite(denom) || denom === 0) return 0;
+  const sim = dot / denom;
+  return Number.isFinite(sim) ? Math.max(-1, Math.min(1, sim)) : 0;
 }

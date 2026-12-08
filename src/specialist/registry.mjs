@@ -217,7 +217,7 @@ function validateVersion(v, tag) {
     errors.push(`${tag}: certified_level must be a non-empty string (e.g. "L0", "L1", …)`);
   }
   if (typeof v.exam_hash !== "string" || !v.exam_hash) errors.push(`${tag}: exam_hash must be a non-empty string`);
-  if (typeof v.field_audit_window !== "number" || v.field_audit_window <= 0) {
+  if (typeof v.field_audit_window !== "number" || !Number.isFinite(v.field_audit_window) || v.field_audit_window <= 0) {
     errors.push(`${tag}: field_audit_window must be a positive number`);
   }
   if (typeof v.created_at !== "string" || !v.created_at) errors.push(`${tag}: created_at must be a non-empty ISO-8601 string`);

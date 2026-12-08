@@ -107,7 +107,7 @@ function _jsonShape(v) {
  * turn a typo'd date into a permanent grant.
  */
 function _grantProblem(manifest, actionId, now) {
-  const g = manifest && manifest[actionId];
+  const g = manifest && Object.hasOwn(manifest, actionId) ? manifest[actionId] : null;
   if (!g || typeof g !== "object" || g.granted !== true) {
     return {
       kind: "missing",
@@ -196,7 +196,7 @@ export function capabilityGate(cwd, toolName, toolInput, opts = {}) {
         };
       }
     }
-    const now = typeof opts.now === "number" ? opts.now : Date.now();
+    const now = typeof opts.now === "number" && Number.isFinite(opts.now) ? opts.now : Date.now();
     const problem = _grantProblem(manifest, action.id, now);
     if (!problem) return { denied: false };
     return {

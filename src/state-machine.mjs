@@ -39,9 +39,8 @@ export const RUN_TRANSITIONS = {
  * @returns {boolean}
  */
 export function isValidStepTransition(from, to) {
-  const allowed = STEP_TRANSITIONS[from];
-  if (!allowed) return false;
-  return allowed.includes(to);
+  if (typeof from !== "string" || !Object.hasOwn(STEP_TRANSITIONS, from)) return false;
+  return STEP_TRANSITIONS[from].includes(to);
 }
 
 /**
@@ -51,9 +50,8 @@ export function isValidStepTransition(from, to) {
  * @returns {boolean}
  */
 export function isValidRunTransition(from, to) {
-  const allowed = RUN_TRANSITIONS[from];
-  if (!allowed) return false;
-  return allowed.includes(to);
+  if (typeof from !== "string" || !Object.hasOwn(RUN_TRANSITIONS, from)) return false;
+  return RUN_TRANSITIONS[from].includes(to);
 }
 
 /**
