@@ -143,7 +143,7 @@ export function detectConflicts(chainRoles) {
   // ── Pass 3: Redundancy ──────────────────────────────────────────────────
 
   // Pack density check
-  const packCounts = {};
+  const packCounts = Object.create(null);
   for (const pack of packs) {
     packCounts[pack] = (packCounts[pack] || 0) + 1;
   }

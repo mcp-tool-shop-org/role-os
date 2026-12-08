@@ -204,19 +204,24 @@ export function gateCitations(prismResponse) {
       citations: [],
     };
   }
-  const rawVerdict = prismResponse.verdict || "escalate";
-  const citations = (prismResponse.citation_results || []).map((cr) => ({
-    id: cr.citation_id ?? null,
-    identifier: cr.identifier ?? null,
-    existence: cr.existence,
-    finding_match: cr.finding_match,
-    verdict: cr.verdict,
-    action: cr.action,
-    detail: cr.detail,
-    span: cr.supporting_span ?? null,
-    source_title: cr.source_title ?? null,
-    source_abstract: cr.source_abstract ?? null,
-  }));
+  const rawVerdict = typeof prismResponse.verdict === "string" && prismResponse.verdict
+    ? prismResponse.verdict
+    : "escalate";
+  const rawResults = Array.isArray(prismResponse.citation_results) ? prismResponse.citation_results : [];
+  const citations = rawResults
+    .filter((cr) => cr && typeof cr === "object")
+    .map((cr) => ({
+      id: cr.citation_id ?? null,
+      identifier: cr.identifier ?? null,
+      existence: cr.existence,
+      finding_match: cr.finding_match,
+      verdict: cr.verdict,
+      action: cr.action,
+      detail: cr.detail,
+      span: cr.supporting_span ?? null,
+      source_title: cr.source_title ?? null,
+      source_abstract: cr.source_abstract ?? null,
+    }));
   // role-os enforces the deterministic floor ITSELF (it does not delegate it to prism's top-level
   // aggregation): any fabricated-existence citation BLOCKS and dominates a top-level "accept", so a
   // contradictory or drifted prism response can never shadow the hard halt.

@@ -476,7 +476,9 @@ function scoreRole(role, content, packetType, deliverableType) {
   }
 
   // Packet type bias (+1 if role is in the type's preferred set)
-  const biased = TYPE_BIAS[packetType] || [];
+  const biased = (typeof packetType === "string" && Object.hasOwn(TYPE_BIAS, packetType))
+    ? TYPE_BIAS[packetType]
+    : [];
   if (biased.includes(role.name)) {
     score += 1;
     matched.push(`[type-bias] ${packetType}`);
@@ -739,7 +741,7 @@ export async function routeCommand(args) {
 
   console.log(`\nRecommended chain (${chainRoles.length} roles):${chainWarning}`);
   chainRoles.forEach((r, i) => {
-    const hint = HANDOFF_HINTS[r.role.name] || "";
+    const hint = Object.hasOwn(HANDOFF_HINTS, r.role.name) ? HANDOFF_HINTS[r.role.name] : "";
     const reason = r.role.alwaysInclude
       ? "always included"
       : `${r.matched.join(", ")} (score: ${r.score})`;

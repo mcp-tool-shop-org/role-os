@@ -63,7 +63,13 @@ export function normalizeClaims(raw) {
       if (item.id !== undefined && item.id !== null) id = String(item.id).slice(0, 64);
     }
     if (!statement) {
-      invalid.push(JSON.stringify(item).slice(0, 120));
+      let serialized;
+      try {
+        serialized = JSON.stringify(item);
+      } catch {
+        serialized = undefined;
+      }
+      invalid.push(String(serialized ?? item).slice(0, 120));
       continue;
     }
     n += 1;
@@ -107,7 +113,9 @@ export function gateClaims(verifyResult, opts = {}) {
   if (!verifyResult || typeof verifyResult !== "object" || !Array.isArray(verifyResult.claims)) {
     return escalateResult("malformed_verifier_output", "verifier returned no claims array", []);
   }
-  const claims = verifyResult.claims.map((c) => ({
+  const claims = verifyResult.claims
+    .filter((c) => c && typeof c === "object")
+    .map((c) => ({
     id: c.id ?? null,
     statement: c.statement ?? "",
     verdict: c.verdict,

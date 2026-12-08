@@ -418,12 +418,13 @@ export const ROLE_ARTIFACT_CONTRACTS = {
  * @returns {{ valid: boolean, missing: string[], warnings: string[], contract: object|null }}
  */
 export function validateArtifact(roleName, artifactContent) {
-  const contract = ROLE_ARTIFACT_CONTRACTS[roleName];
+  const contract = getArtifactContract(roleName);
   if (!contract) {
     return { valid: true, missing: [], warnings: ["No artifact contract defined for this role."], contract: null };
   }
 
-  const lower = artifactContent.toLowerCase();
+  const text = typeof artifactContent === "string" ? artifactContent : "";
+  const lower = text.toLowerCase();
   const missing = [];
   const warnings = [];
 
@@ -455,7 +456,7 @@ export function validateArtifact(roleName, artifactContent) {
   }
 
   // Check minimum content length (not just headers)
-  const contentLines = artifactContent.split("\n").filter(l => l.trim() && !l.trim().startsWith("#"));
+  const contentLines = text.split("\n").filter(l => l.trim() && !l.trim().startsWith("#"));
   if (contentLines.length < 5) {
     warnings.push("Artifact appears thin — fewer than 5 content lines.");
   }
@@ -627,7 +628,7 @@ export const PACK_HANDOFF_CONTRACTS = {
  * @returns {{ valid: boolean, steps: object[] }}
  */
 export function validatePackChain(packName, artifacts) {
-  const contract = PACK_HANDOFF_CONTRACTS[packName];
+  const contract = getHandoffContract(packName);
   if (!contract) {
     return { valid: false, steps: [{ role: "unknown", status: "error", detail: `No handoff contract for pack "${packName}"` }] };
   }
@@ -673,7 +674,9 @@ export function validatePackChain(packName, artifacts) {
  * @returns {object|null}
  */
 export function getArtifactContract(roleName) {
-  return ROLE_ARTIFACT_CONTRACTS[roleName] || null;
+  return (typeof roleName === "string" && Object.hasOwn(ROLE_ARTIFACT_CONTRACTS, roleName))
+    ? ROLE_ARTIFACT_CONTRACTS[roleName]
+    : null;
 }
 
 /**
@@ -683,7 +686,9 @@ export function getArtifactContract(roleName) {
  * @returns {object|null}
  */
 export function getHandoffContract(packName) {
-  return PACK_HANDOFF_CONTRACTS[packName] || null;
+  return (typeof packName === "string" && Object.hasOwn(PACK_HANDOFF_CONTRACTS, packName))
+    ? PACK_HANDOFF_CONTRACTS[packName]
+    : null;
 }
 
 /**

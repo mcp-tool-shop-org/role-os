@@ -65,9 +65,9 @@ function findingsFromParsed(parsed) {
     return rows.length ? rows : null;
   }
   if (typeof parsed !== "object") return null;
-  if (Array.isArray(parsed.findings)) return parsed.findings;
-  if (parsed.report && Array.isArray(parsed.report.findings)) return parsed.report.findings;
-  if (parsed.output && Array.isArray(parsed.output.findings)) return parsed.output.findings;
+  if (Array.isArray(parsed.findings)) return parsed.findings.filter((f) => f && typeof f === "object");
+  if (parsed.report && Array.isArray(parsed.report.findings)) return parsed.report.findings.filter((f) => f && typeof f === "object");
+  if (parsed.output && Array.isArray(parsed.output.findings)) return parsed.output.findings.filter((f) => f && typeof f === "object");
   return null;
 }
 

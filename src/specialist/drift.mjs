@@ -71,10 +71,11 @@ function gcfQ(a, x) { // upper regularized Q(a,x) via continued fraction
 
 /** Upper-tail chi-square probability P(X^2 > stat) with df degrees of freedom. */
 export function chiSquareSf(stat, df) {
-  if (df <= 0) return 1;
-  if (stat <= 0) return 1;
+  if (!Number.isFinite(df) || df <= 0 || typeof stat !== "number" || Number.isNaN(stat) || stat <= 0) return 1;
+  if (stat === Infinity) return 0;
   const a = df / 2, x = stat / 2;
-  return x < a + 1 ? 1 - gserP(a, x) : gcfQ(a, x);
+  const res = x < a + 1 ? 1 - gserP(a, x) : gcfQ(a, x);
+  return Number.isFinite(res) ? Math.max(0, Math.min(1, res)) : 0;
 }
 
 // ── drift arm: BBSDh G-test on the verdict-label marginal ───────────────────────────────────────
@@ -85,13 +86,18 @@ export function chiSquareSf(stat, df) {
  * and the total-variation distance between the two marginals.
  */
 export function gTest(examCounts, fieldCounts, classes) {
-  const rowExam = classes.reduce((s, c) => s + (examCounts[c] || 0), 0);
-  const rowField = classes.reduce((s, c) => s + (fieldCounts[c] || 0), 0);
+  const getCount = (obj, k) => {
+    if (!obj || typeof obj !== "object" || !Object.hasOwn(obj, k)) return 0;
+    const v = obj[k];
+    return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0;
+  };
+  const rowExam = classes.reduce((s, c) => s + getCount(examCounts, c), 0);
+  const rowField = classes.reduce((s, c) => s + getCount(fieldCounts, c), 0);
   const total = rowExam + rowField;
   let G = 0, tv = 0;
   const perClass = [];
   for (const c of classes) {
-    const e = examCounts[c] || 0, f = fieldCounts[c] || 0;
+    const e = getCount(examCounts, c), f = getCount(fieldCounts, c);
     const colTotal = e + f;
     for (const [obs, rowTotal] of [[e, rowExam], [f, rowField]]) {
       const exp = total > 0 ? (rowTotal * colTotal) / total : 0;
@@ -134,7 +140,8 @@ function kolmogorovQ(lambda) {
 
 /** Two-sample Kolmogorov–Smirnov test. Returns the statistic D and asymptotic p-value. */
 export function ksTwoSample(a, b) {
-  const A = [...a].sort((x, y) => x - y), B = [...b].sort((x, y) => x - y);
+  const A = a.filter((x) => typeof x === "number" && Number.isFinite(x)).sort((x, y) => x - y);
+  const B = b.filter((x) => typeof x === "number" && Number.isFinite(x)).sort((x, y) => x - y);
   const n1 = A.length, n2 = B.length;
   if (!n1 || !n2) return { D: 0, p: 1 };
   let i = 0, j = 0, d = 0;
@@ -160,13 +167,14 @@ function median(xs) {
 
 /** ATC predicted accuracy = fraction of field confidences at or above the cert-time threshold. */
 export function atcPredictedAccuracy(scores, threshold) {
-  if (!scores.length || typeof threshold !== "number") return null;
-  return scores.filter((s) => s >= threshold).length / scores.length;
+  if (!scores.length || typeof threshold !== "number" || !Number.isFinite(threshold)) return null;
+  return scores.filter((s) => typeof s === "number" && Number.isFinite(s) && s >= threshold).length / scores.length;
 }
 
 /** Equal-mass ECE over {conf, correct} pairs; bins below ECE_MIN_PER_BIN merge into the next. */
 export function eceEqualMass(pairs, nbins, minPerBin) {
-  const sorted = [...pairs].sort((a, b) => a.conf - b.conf);
+  if (!Number.isFinite(nbins) || nbins < 1 || !Number.isFinite(minPerBin) || minPerBin < 1) return null;
+  const sorted = pairs.filter((p) => p && typeof p.conf === "number" && Number.isFinite(p.conf)).sort((a, b) => a.conf - b.conf);
   const N = sorted.length;
   if (N === 0) return null;
   const target = Math.max(minPerBin, Math.ceil(N / nbins));
@@ -251,10 +259,14 @@ export function assessDrift({ fieldRows, reference, config = {} }) {
     driftDetail = { test: "ks", reducer, D: ks.D, p: ks.p, field_n: fieldVals.length, exam_n: examVals.length, field_median: median(fieldVals), exam_median: median(examVals) };
   } else {
     const classes = reference.classes || Object.keys(reference.label_marginal || {});
-    const fieldCounts = {};
+    const fieldCounts = Object.create(null);
     for (const r of rows) fieldCounts[r.verdict] = (fieldCounts[r.verdict] || 0) + 1;
-    const examCounts = {};
-    for (const c of classes) examCounts[c] = Math.round((reference.label_marginal?.[c] || 0) * (reference.n_exam || 0));
+    const examCounts = Object.create(null);
+    const lm = reference.label_marginal;
+    for (const c of classes) {
+      const p = lm && Object.hasOwn(lm, c) ? lm[c] : 0;
+      examCounts[c] = Math.round((p || 0) * (reference.n_exam || 0));
+    }
     const gt = gTest(examCounts, fieldCounts, classes);
     driftFires = gt.df > 0 && gt.p < cfg.ALPHA;
     override = gt.tv_distance >= cfg.TV_OVERRIDE;

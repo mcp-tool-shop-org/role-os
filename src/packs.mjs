@@ -433,7 +433,7 @@ export function suggestPack(content, options = {}) {
  * @returns {{ suggestInstead: string, reason: string } | null}
  */
 export function checkPackMismatch(packName, content) {
-  const pack = TEAM_PACKS[packName];
+  const pack = getPack(packName);
   if (!pack || !pack.mismatchGuards) return null;
 
   const lower = content.toLowerCase();
@@ -454,7 +454,7 @@ export function checkPackMismatch(packName, content) {
  * @returns {string[] | null}
  */
 export function getPackRoles(packName, forceOrchestrator = false) {
-  const pack = TEAM_PACKS[packName];
+  const pack = getPack(packName);
   if (!pack) return null;
 
   const roles = [...pack.roles];
@@ -473,7 +473,9 @@ export function getPackRoles(packName, forceOrchestrator = false) {
  * Get a pack by name.
  */
 export function getPack(name) {
-  return TEAM_PACKS[name] || null;
+  return (typeof name === "string" && Object.hasOwn(TEAM_PACKS, name))
+    ? TEAM_PACKS[name]
+    : null;
 }
 
 /**

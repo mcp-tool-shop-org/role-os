@@ -129,10 +129,16 @@ export function computeCalibration(outcomes) {
   const completed = outcomes.filter(o => o.completionStatus === "completed");
 
   // Per-pack performance
-  const packPerformance = {};
+  const packPerformance = Object.create(null);
+  const finiteOrZero = (v) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+  const round1 = (v) => {
+    if (!Number.isFinite(v)) return 0;
+    const r = Math.round(v * 10) / 10;
+    return Number.isFinite(r) ? r : v;
+  };
   for (const o of outcomes) {
     const key = o.selectedPack || "free-routing";
-    if (!packPerformance[key]) {
+    if (!Object.hasOwn(packPerformance, key)) {
       packPerformance[key] = {
         runs: 0,
         completed: 0,
@@ -145,12 +151,12 @@ export function computeCalibration(outcomes) {
     const p = packPerformance[key];
     p.runs++;
     if (o.completionStatus === "completed") p.completed++;
-    p.escalations += o.escalations;
-    p.corrections += o.corrections;
-    p.totalChainLength += o.chainLength;
+    p.escalations += finiteOrZero(o.escalations);
+    p.corrections += finiteOrZero(o.corrections);
+    p.totalChainLength += finiteOrZero(o.chainLength);
   }
   for (const p of Object.values(packPerformance)) {
-    p.avgChainLength = p.runs > 0 ? Math.round((p.totalChainLength / p.runs) * 10) / 10 : 0;
+    p.avgChainLength = p.runs > 0 ? round1(p.totalChainLength / p.runs) : 0;
     p.completionRate = p.runs > 0 ? Math.round((p.completed / p.runs) * 100) : 0;
   }
 
@@ -194,8 +200,8 @@ export function computeCalibration(outcomes) {
     highConfidenceAccuracy: highConfAccuracy,
     operatorOverrideRate: overrideRate,
     mismatchRedirectRate: Math.round((redirects.length / total) * 100),
-    avgEscalations: Math.round((outcomes.reduce((s, o) => s + o.escalations, 0) / total) * 10) / 10,
-    avgCorrections: Math.round((outcomes.reduce((s, o) => s + o.corrections, 0) / total) * 10) / 10,
+    avgEscalations: round1(outcomes.reduce((s, o) => s + finiteOrZero(o.escalations), 0) / total),
+    avgCorrections: round1(outcomes.reduce((s, o) => s + finiteOrZero(o.corrections), 0) / total),
     completionRate: Math.round((completed.length / total) * 100),
     packPerformance,
     suggestions,

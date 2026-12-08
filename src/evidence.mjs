@@ -166,8 +166,11 @@ const DEFAULT_REQUIREMENTS = {
  * @returns {SufficiencyResult}
  */
 export function checkSufficiency(verdict) {
-  const reqs = ROLE_EVIDENCE_REQUIREMENTS[verdict.reviewerRole] || DEFAULT_REQUIREMENTS;
-  const providedKinds = new Set(verdict.evidence.map(e => e.kind));
+  const safe = verdict && typeof verdict === "object" ? verdict : {};
+  const evidenceList = Array.isArray(safe.evidence) ? safe.evidence.filter(e => e && typeof e === "object") : [];
+  const gapsList = Array.isArray(safe.gaps) ? safe.gaps : [];
+  const reqs = getRequirements(safe.reviewerRole);
+  const providedKinds = new Set(evidenceList.map(e => e.kind));
   const warnings = [];
 
   // Check required evidence kinds
@@ -177,29 +180,29 @@ export function checkSufficiency(verdict) {
   const missingRecommended = reqs.recommended.filter(kind => !providedKinds.has(kind));
 
   // Check for contradictions
-  const contradictions = verdict.evidence
+  const contradictions = evidenceList
     .filter(e => e.status === "contradicts")
     .map(e => `${e.kind}: ${e.claim} (${e.reference})`);
 
-  if (contradictions.length > 0 && verdict.verdict === "accept") {
+  if (contradictions.length > 0 && safe.verdict === "accept") {
     warnings.push("Verdict is 'accept' but evidence contains contradictions — review carefully");
   }
 
   // Check for missing evidence items on accept verdicts
-  const missingItems = verdict.evidence.filter(e => e.status === "missing");
-  if (missingItems.length > 0 && verdict.verdict === "accept") {
+  const missingItems = evidenceList.filter(e => e.status === "missing");
+  if (missingItems.length > 0 && safe.verdict === "accept") {
     warnings.push("Verdict is 'accept' but some evidence items are marked 'missing'");
   }
 
   // Non-accept verdicts should have gaps or requiredNextArtifact
-  if (verdict.verdict !== "accept" && verdict.verdict !== "accept-with-notes") {
-    if (verdict.gaps.length === 0 && !verdict.requiredNextArtifact) {
+  if (safe.verdict !== "accept" && safe.verdict !== "accept-with-notes") {
+    if (gapsList.length === 0 && !safe.requiredNextArtifact) {
       warnings.push("Non-accept verdict should specify gaps or requiredNextArtifact for recovery");
     }
   }
 
   // Low confidence + accept is suspicious
-  if (verdict.confidence === "low" && verdict.verdict === "accept") {
+  if (safe.confidence === "low" && safe.verdict === "accept") {
     warnings.push("Low confidence accept — consider whether evidence is actually sufficient");
   }
 
@@ -221,7 +224,9 @@ export function checkSufficiency(verdict) {
  * @returns {{required: string[], recommended: string[], description: string}}
  */
 export function getRequirements(roleName) {
-  return ROLE_EVIDENCE_REQUIREMENTS[roleName] || DEFAULT_REQUIREMENTS;
+  return (typeof roleName === "string" && Object.hasOwn(ROLE_EVIDENCE_REQUIREMENTS, roleName))
+    ? ROLE_EVIDENCE_REQUIREMENTS[roleName]
+    : DEFAULT_REQUIREMENTS;
 }
 
 /**
@@ -232,16 +237,19 @@ export function getRequirements(roleName) {
  */
 export function validateEvidenceItem(item) {
   const errors = [];
-  if (!item.kind || !EVIDENCE_KINDS.includes(item.kind)) {
+  if (!item || typeof item !== "object") {
+    return ["Evidence item must be an object"];
+  }
+  if (typeof item.kind !== "string" || !EVIDENCE_KINDS.includes(item.kind)) {
     errors.push(`Invalid evidence kind: "${item.kind}". Valid: ${EVIDENCE_KINDS.join(", ")}`);
   }
-  if (!item.reference || item.reference.trim().length === 0) {
+  if (typeof item.reference !== "string" || item.reference.trim().length === 0) {
     errors.push("Evidence item must have a reference (file, path, section, or packet ID)");
   }
-  if (!item.claim || item.claim.trim().length === 0) {
+  if (typeof item.claim !== "string" || item.claim.trim().length === 0) {
     errors.push("Evidence item must have a claim (what it supports)");
   }
-  if (!item.status || !EVIDENCE_STATUSES.includes(item.status)) {
+  if (typeof item.status !== "string" || !EVIDENCE_STATUSES.includes(item.status)) {
     errors.push(`Invalid evidence status: "${item.status}". Valid: ${EVIDENCE_STATUSES.join(", ")}`);
   }
   return errors;
@@ -256,7 +264,7 @@ export function validateEvidenceItem(item) {
  */
 export function formatSufficiency(result, roleName) {
   const lines = [];
-  const reqs = ROLE_EVIDENCE_REQUIREMENTS[roleName] || DEFAULT_REQUIREMENTS;
+  const reqs = getRequirements(roleName);
 
   if (result.sufficient) {
     lines.push(`  ✓ Evidence sufficient for ${roleName}`);

@@ -19,8 +19,8 @@
     "LICENSE"
   ],
   "scripts": {
-    "test": "node --test test/*.test.mjs",
-    "verify": "node --test test/*.test.mjs && node bin/roleos.mjs help && echo '✓ verify passed'"
+    "test": "node --test test/*.test.mjs test/*.test.js",
+    "verify": "node --test test/*.test.mjs test/*.test.js && node bin/roleos.mjs help && echo '✓ verify passed'"
   },
   "engines": {
     "node": ">=18.0.0"
@@ -47,5 +47,8 @@
   ],
   "publishConfig": {
     "registry": "https://registry.npmjs.org"
+  },
+  "devDependencies": {
+    "fast-check": "^4.11.0"
   }
 }
