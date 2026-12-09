@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## [2.12.2] - 2026-12-08
+
+### Security & Supply-Chain Hardening
+
+- **OpenSSF Scorecard & Best Practices:** Added `.github/workflows/scorecard.yml`, `.github/dependabot.yml`, `CONTRIBUTING.md`, updated `SECURITY.md`, and added the OpenSSF Best Practices Passing badge.
+- **Workflow & Action Pinning:** Pinned GitHub Actions to commit SHAs, enforced least-privilege `permissions: {}` with `persist-credentials: false`, and updated `.github/workflows/release.yml` to Node 24 for npm OIDC Trusted Publishing.
+- **Fuzzing & Input Hardening:** Added property-based fuzz tests (`test/fuzz.test.js` with `fast-check`) and prototype-pollution / input-validation hardening across core modules.
+- **Dependencies & Tooling:** Resolved `site/` lockfile audit vulnerabilities and pinned Atlas to `1.28.0` in CI.
+
 ## 2.12.1 — 2026-10-14
 
 ### Changed

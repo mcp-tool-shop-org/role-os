@@ -1,25 +1,30 @@
 # role-os: how it works
 
-Mapped at 2026-12-05 from commit f1b71fc by Atlas 1.28.0.
+Mapped at 2026-12-09 from commit a6c6012 by Atlas 1.28.0.
 
 ## What this is
 
-15 parts, mostly JavaScript (170 files), Python (30), Astro (2), CSS (2), HTML (2) and TypeScript (2). Work enters through 4 doors; the busiest is CI, which reaches 4 parts. It publishes to npm. It deploys a site to GitHub Pages. People run roleos.
+15 parts, mostly JavaScript (171 files), Python (30), Astro (2), CSS (2), HTML (2) and TypeScript (2). Work enters through 5 doors; the busiest is CI, which reaches 4 parts. It publishes to npm. It deploys a site to GitHub Pages. People run roleos.
 
-## What changed since 2026-11-11 (43e187e)
+## What changed since 2026-12-05 (f1b71fc)
 
-Nothing structural changed since 2026-11-11; 2 files changed content.
+- CI now also runs test/artifacts-cmd.test.mjs, test/artifacts.test.mjs, test/audit-cmd.test.mjs and 73 more.
+- CI no longer runs test/.
+- Release now also runs test/artifacts-cmd.test.mjs, test/artifacts.test.mjs, test/audit-cmd.test.mjs and 73 more.
+- And 2 more changes to doors.
+- 4 files added and 25 changed content, across 4 parts.
 
 ## What comes in
 
-1. **CI.** On a pull request; on a push touching 14 paths; or by hand. Runs bin/roleos.mjs, tools/token-budget-dataset/test_harvester.py and test/.
-2. **Release.** When a release is published; or by hand. Runs test/.
+1. **CI.** On a pull request; on a push touching 14 paths; or by hand. Runs bin/roleos.mjs, tools/token-budget-dataset/test_harvester.py, test/artifacts-cmd.test.mjs and 75 more.
+2. **Release.** When a release is published; or by hand. Runs test/artifacts-cmd.test.mjs, test/artifacts.test.mjs, test/audit-cmd.test.mjs and 73 more.
 3. **Deploy site to GitHub Pages.** On a push to main touching 2 paths; or by hand. Runs site/astro.config.mjs and site/src/.
-4. **roleos** (a command people run). Runs bin/roleos.mjs.
+4. **OpenSSF Scorecard.** On a `branch_protection_rule` event; on a schedule (`47 17 * * 3`), Wednesday at 17:47 UTC; or by hand. Runs no file this map can see.
+5. **roleos** (a command people run). Runs bin/roleos.mjs.
 
 ## What happens through CI
 
-1. The workflow runs bin/roleos.mjs in bin, test/ in test and tools/token-budget-dataset/test_harvester.py in tools.
+1. The workflow runs bin/roleos.mjs in bin, 76 files in test, and tools/token-budget-dataset/test_harvester.py in tools.
 2. That reaches src (75 files).
 3. It writes to .claude/calibration, which is not tracked.
 4. It uploads coverage to Codecov.
@@ -30,9 +35,11 @@ CI writes only to .claude/calibration, which is not tracked.
 
 ## The other doors
 
-**Release** runs test/, reaches src, writes to .claude/calibration, which is not tracked, and publishes to npm on a release event.
+**Release** runs test/artifacts-cmd.test.mjs, test/artifacts.test.mjs, test/audit-cmd.test.mjs and 73 more, reaches src, writes to .claude/calibration, which is not tracked, and publishes to npm on a release event.
 
 **Deploy site to GitHub Pages** runs site/astro.config.mjs and site/src/, and deploys the site.
+
+**OpenSSF Scorecard** runs no file this map can see and uploads a SARIF report to code scanning.
 
 **roleos** (a command people run) runs bin/roleos.mjs, reaches src, and writes to .claude/calibration, which is not tracked.
 
@@ -51,7 +58,7 @@ CI writes only to .claude/calibration, which is not tracked.
 
 Confidence is low: fewer than 25 source files reach 10 revisions in the window.
 
-Window: 180 days; a pair counts from 3 shared commits, since 3 source files reach 10 revisions; the floor rises to 10 when 25 do.
+Window: 180 days; a pair counts from 3 shared commits, since 2 source files reach 10 revisions; the floor rises to 10 when 25 do.
 
 ## What no test touches
 
