@@ -145,9 +145,12 @@ describe('review-ui keyboard, focus & dialogs (cffb007e)', () => {
   });
 
   it('inline script parses cleanly and guards modifier keys, Enter on controls, and shortcut toggle', () => {
-    const scriptMatch = HTML.match(/<script>([\s\S]*?)<\/script>/);
-    assert.ok(scriptMatch, 'Expected inline <script>');
-    const script = scriptMatch[1];
+    const startTag = '<script>';
+    const endTag = '</script>';
+    const startIdx = HTML.indexOf(startTag);
+    const endIdx = startIdx >= 0 ? HTML.indexOf(endTag, startIdx + startTag.length) : -1;
+    assert.ok(startIdx >= 0 && endIdx > startIdx, 'Expected inline script');
+    const script = HTML.slice(startIdx + startTag.length, endIdx);
 
     // Syntax check via vm.Script
     new vm.Script(script);
@@ -159,7 +162,11 @@ describe('review-ui keyboard, focus & dialogs (cffb007e)', () => {
   });
 
   it('executes inline script keydown logic with DOM stub (Ctrl+C, Enter on button, shortcut toggle)', () => {
-    const scriptMatch = HTML.match(/<script>([\s\S]*?)<\/script>/);
+    const startTag = '<script>';
+    const endTag = '</script>';
+    const startIdx = HTML.indexOf(startTag);
+    const endIdx = HTML.indexOf(endTag, startIdx + startTag.length);
+    const inlineScript = HTML.slice(startIdx + startTag.length, endIdx);
     const elements = new Map();
     const listeners = {};
     const store = new Map();
@@ -244,7 +251,7 @@ describe('review-ui keyboard, focus & dialogs (cffb007e)', () => {
     makeEl('toast');
     makeEl('aria-live');
 
-    vm.runInNewContext(scriptMatch[1], {
+    vm.runInNewContext(inlineScript, {
       document: doc,
       localStorage: {
         getItem: (k) => (store.has(k) ? store.get(k) : null),

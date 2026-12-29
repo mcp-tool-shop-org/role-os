@@ -127,9 +127,12 @@ describe('Crew Dossier landmarks, headings, focus & ARIA (e6556718)', () => {
   });
 
   it('executes gallery/detail/theme script cleanly and restores focus on return', () => {
-    const scripts = [...HTML.matchAll(/<script>([\s\S]*?)<\/script>/g)];
-    assert.ok(scripts.length >= 1, 'Expected inline script');
-    const script = scripts[scripts.length - 1][1];
+    const startTag = '<script>';
+    const endTag = '</script>';
+    const startIdx = HTML.lastIndexOf(startTag);
+    const endIdx = startIdx >= 0 ? HTML.indexOf(endTag, startIdx + startTag.length) : -1;
+    assert.ok(startIdx >= 0 && endIdx > startIdx, 'Expected inline script');
+    const script = HTML.slice(startIdx + startTag.length, endIdx);
     new vm.Script(script);
 
     const data = loadDataJs();
