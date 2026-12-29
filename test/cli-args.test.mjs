@@ -1,10 +1,10 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { parseCliArgs } from "../src/cli-args.mjs";
-import { atomicWriteFile } from "../src/fs-utils.mjs";
+import { atomicWriteFile, copyDirSafe, writeFileSafe, readFileSafe } from "../src/fs-utils.mjs";
 
 describe("parseCliArgs (d1ffc32d)", () => {
   it("keeps boolean flags from swallowing following positional arguments across all 5 CLI flag sets", () => {
@@ -66,6 +66,34 @@ describe("atomicWriteFile (d1ffc32d)", () => {
 
       const entries = readdirSync(join(dir, "nested"));
       assert.deepEqual(entries, ["state.json"], "no leftover .tmp files should remain");
+
+      // Rename failure (target is a directory) cleans up staging temp file and rethrows
+      const dirTarget = join(dir, "dir-collision");
+      mkdirSync(dirTarget, { recursive: true });
+      assert.throws(() => atomicWriteFile(dirTarget, "nope"));
+      assert.deepEqual(readdirSync(dir).filter((f) => f.endsWith(".tmp")), []);
+
+      // writeFileSafe, readFileSafe, copyDirSafe coverage
+      const safeFile = join(dir, "safe", "a.txt");
+      assert.equal(readFileSafe(safeFile), null);
+      assert.equal(writeFileSafe(safeFile, "v1"), true);
+      assert.equal(writeFileSafe(safeFile, "v2"), false);
+      assert.equal(writeFileSafe(safeFile, "v2", { force: true }), true);
+      assert.equal(readFileSafe(safeFile), "v2");
+
+      const srcDir = join(dir, "src-copy");
+      const dstDir = join(dir, "dst-copy");
+      mkdirSync(join(srcDir, "protected"), { recursive: true });
+      writeFileSync(join(srcDir, "a.txt"), "src-a", "utf-8");
+      writeFileSync(join(srcDir, "protected", "p.txt"), "src-p", "utf-8");
+      const r1 = copyDirSafe(srcDir, dstDir);
+      assert.equal(r1.created.length, 2);
+      writeFileSync(join(dstDir, "protected", "p.txt"), "user-p", "utf-8");
+      const r2 = copyDirSafe(srcDir, dstDir, { force: true, protectedPaths: ["protected/"] });
+      assert.equal(r2.updated.length, 1);
+      assert.equal(r2.skipped.length, 1);
+      assert.equal(readFileSafe(join(dstDir, "protected", "p.txt")), "user-p");
+      assert.throws(() => copyDirSafe(join(dir, "missing-src"), dstDir), /does not exist/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

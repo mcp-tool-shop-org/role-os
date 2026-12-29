@@ -6,11 +6,12 @@ import {
   getChainStatus,
   generateEscalationPacket,
   saveManifest,
+  loadManifest,
   TOOL_PROFILES,
   EXEC_STATES,
 } from "../src/dispatch.mjs";
 import { getSessionState } from "../src/hooks.mjs";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { ROLE_CATALOG } from "../src/route.mjs";
@@ -322,14 +323,28 @@ describe("execution states", () => {
         (err) => err.code === "INVALID_RUN_ID" && err.exitCode === 1,
       );
 
-      // Valid manifest saves cleanly
+      // Valid manifest saves and reloads cleanly; corrupt manifest throws MANIFEST_UNREADABLE
       const savedPath = saveManifest(manifest, dir);
       assert.ok(savedPath.endsWith(`${manifest.runId}.dispatch.json`));
+      const reloaded = loadManifest(savedPath);
+      assert.equal(reloaded.runId, manifest.runId);
 
-      // Step running -> activeRole synced; step completed -> cleared
+      const corruptPath = join(dir, "corrupt.dispatch.json");
+      writeFileSync(corruptPath, "{broken", "utf-8");
+      assert.throws(
+        () => loadManifest(corruptPath),
+        (err) => err.code === "MANIFEST_UNREADABLE" && err.exitCode === 1,
+      );
+
+      // Concurrent running steps: completing step 0 hands activeRole to still-running step 1;
+      // failing step 1 clears activeRole to null.
       updateStepState(manifest, 0, "running");
       assert.equal(getSessionState(dir).activeRole, "Brand Guardian");
+      updateStepState(manifest, 1, "running");
+      assert.equal(getSessionState(dir).activeRole, "Backend Engineer");
       updateStepState(manifest, 0, "completed");
+      assert.equal(getSessionState(dir).activeRole, "Backend Engineer");
+      updateStepState(manifest, 1, "failed");
       assert.equal(getSessionState(dir).activeRole, null);
     } finally {
       rmSync(dir, { recursive: true, force: true });

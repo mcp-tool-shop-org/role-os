@@ -197,8 +197,34 @@ describe("callSpecialist — input validation & SSRF URL policy (4159dcf3)", () 
     }
   });
 
-  it("refuses HTTP redirects and oversized responses in defaultHttpFn", async () => {
+  it("exercises defaultHttpFn end-to-end: 200 OK, HTTP 500, invalid JSON, timeout, redirects, Content-Length cap, and chunked streaming cap", async () => {
     const server = createServer((req, res) => {
+      if (req.url === "/ok/verify") {
+        res.statusCode = 200;
+        res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify({ verdict: "supported", score: 0.91, adapter_id: "a", base_model: "Qwen/Qwen3-7B" }));
+        return;
+      }
+      if (req.url === "/badjson/verify") {
+        res.statusCode = 200;
+        res.setHeader("Content-Type", "application/json");
+        res.end("{not-valid-json");
+        return;
+      }
+      if (req.url === "/err500/verify") {
+        res.statusCode = 500;
+        res.end("boom");
+        return;
+      }
+      if (req.url === "/slow/verify") {
+        setTimeout(() => {
+          if (!res.writableEnded) {
+            res.statusCode = 200;
+            res.end(JSON.stringify({ verdict: "late", adapter_id: "a" }));
+          }
+        }, 300);
+        return;
+      }
       if (req.url === "/redir/verify") {
         res.statusCode = 302;
         res.setHeader("Location", "http://169.254.169.254/");
@@ -211,6 +237,14 @@ describe("callSpecialist — input validation & SSRF URL policy (4159dcf3)", () 
         res.end(JSON.stringify({ verdict: "x".repeat(4096), adapter_id: "a" }));
         return;
       }
+      if (req.url === "/chunked-big/verify") {
+        // Chunked transfer encoding omits Content-Length so streaming byte counter must abort
+        res.writeHead(200, { "Content-Type": "application/json", "Transfer-Encoding": "chunked" });
+        res.write('{"adapter_id":"a","verdict":"');
+        res.write("y".repeat(512));
+        res.end('"}');
+        return;
+      }
       res.statusCode = 404;
       res.end();
     });
@@ -218,6 +252,48 @@ describe("callSpecialist — input validation & SSRF URL policy (4159dcf3)", () 
     await new Promise((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
     const { port } = server.address();
     try {
+      const ok = await callSpecialist({
+        backendUrl: `http://127.0.0.1:${port}/ok`,
+        adapterId: "a",
+        role: "R",
+        input: { q: 1 },
+        traceId: "t-ok",
+      });
+      assert.equal(ok.ok, true);
+      assert.equal(ok.verdict, "supported");
+      assert.equal(ok.score, 0.91);
+
+      const badJson = await callSpecialist({
+        backendUrl: `http://127.0.0.1:${port}/badjson`,
+        adapterId: "a",
+        role: "R",
+        input: {},
+        traceId: "t-badjson",
+      });
+      assert.equal(badJson.ok, false);
+      assert.equal(badJson.error, "malformed_response");
+
+      const err500 = await callSpecialist({
+        backendUrl: `http://127.0.0.1:${port}/err500`,
+        adapterId: "a",
+        role: "R",
+        input: {},
+        traceId: "t-500",
+      });
+      assert.equal(err500.ok, false);
+      assert.equal(err500.error, "http_500");
+
+      const timedOut = await callSpecialist({
+        backendUrl: `http://127.0.0.1:${port}/slow`,
+        adapterId: "a",
+        role: "R",
+        input: {},
+        traceId: "t-slow",
+        timeoutMs: 40,
+      });
+      assert.equal(timedOut.ok, false);
+      assert.equal(timedOut.error, "timeout");
+
       const redir = await callSpecialist({
         backendUrl: `http://127.0.0.1:${port}/redir`,
         adapterId: "a",
@@ -235,8 +311,19 @@ describe("callSpecialist — input validation & SSRF URL policy (4159dcf3)", () 
         traceId: "t",
         maxResponseBytes: 256,
       });
-      assert.equal(big.ok, false, "oversized response must fail open");
+      assert.equal(big.ok, false, "oversized Content-Length response must fail open");
       assert.equal(big.error, "response_too_large");
+
+      const chunkedBig = await callSpecialist({
+        backendUrl: `http://127.0.0.1:${port}/chunked-big`,
+        adapterId: "a",
+        role: "R",
+        input: {},
+        traceId: "t-chunked",
+        maxResponseBytes: 128,
+      });
+      assert.equal(chunkedBig.ok, false, "oversized chunked stream must abort and fail open");
+      assert.equal(chunkedBig.error, "response_too_large");
     } finally {
       await new Promise((resolveClose) => server.close(resolveClose));
     }

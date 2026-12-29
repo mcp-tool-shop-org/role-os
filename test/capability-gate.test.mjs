@@ -8,6 +8,11 @@ import {
   capabilityGate,
   capabilityGateEnabled,
   loadCapabilities,
+  targetsCapabilitiesManifest,
+  targetsManifestWrite,
+  matchProtectedControlPath,
+  targetsControlFileWrite,
+  checkControlFileProtection,
   GATED_ACTIONS,
   CAPABILITIES_FILE,
 } from "../src/specialist/capability-gate.mjs";
@@ -254,4 +259,80 @@ test("strict manifest validation denies arrays, prototype keys, and non-string/b
     assert.equal(r.denied, true, `expires=${JSON.stringify(expires)} must fail closed`);
     assert.match(r.reason, /unparseable "expires"/);
   }
+});
+
+// ── Control-file guards, Bash cwd tracking & fail-closed error handling ───────
+
+test("matchProtectedControlPath, targetsManifestWrite, and targetsControlFileWrite cover quotes, globs, dirs, pushd, and git -C", async () => {
+  const { mkdirSync, writeFileSync } = await import("node:fs");
+  const dir = tempDir();
+
+  // Quoted paths & non-string inputs
+  assert.equal(targetsCapabilitiesManifest("", dir), false);
+  assert.equal(targetsCapabilitiesManifest('""', dir), false);
+  assert.equal(targetsCapabilitiesManifest(`"${CAPABILITIES_FILE}"`, dir), true);
+  assert.equal(targetsCapabilitiesManifest(`'${CAPABILITIES_FILE}'`, dir), true);
+  assert.equal(matchProtectedControlPath(null, dir), null);
+  assert.equal(matchProtectedControlPath("''", dir), null);
+
+  // Arbitrary file inside .claude/hooks/ and globbed paths
+  assert.equal(matchProtectedControlPath(".claude/hooks/custom-script.mjs", dir), ".claude/hooks/*");
+  assert.equal(matchProtectedControlPath(".claude/hooks/*", dir, { includeDirs: true }), ".claude/hooks/*");
+  assert.equal(matchProtectedControlPath(".claude/hooks", dir, { includeDirs: false }), null);
+  assert.equal(matchProtectedControlPath(".claude/hooks", dir, { includeDirs: true }), ".claude/hooks");
+  assert.equal(matchProtectedControlPath(".claude/role-os", dir, { includeDirs: true }), ".claude/role-os");
+  assert.equal(matchProtectedControlPath("custom.mjs", dir, { baseDir: join(dir, ".claude", "hooks") }), ".claude/hooks/*");
+  assert.equal(matchProtectedControlPath(".", dir, { includeDirs: true, baseDir: join(dir, ".claude", "hooks") }), ".claude/hooks");
+
+  // Direct targetsManifestWrite across Write, Bash, and invalid inputs
+  assert.equal(targetsManifestWrite(dir, "Write", null), false);
+  assert.equal(targetsManifestWrite(dir, "Write", { file_path: CAPABILITIES_FILE }), true);
+  assert.equal(targetsManifestWrite(dir, "Bash", { command: "pushd .claude/role-os && rm capabilities.json" }), true);
+  assert.equal(targetsManifestWrite(dir, "Bash", { command: "cat .claude/role-os/capabilities.json" }), false);
+
+  // Bash working-dir tracking: pushd, git -C, cd + wildcard, mixed read + write segments
+  assert.equal(targetsControlFileWrite(dir, "Write", null), null);
+  assert.ok(targetsControlFileWrite(dir, "Bash", { command: "pushd .claude/hooks && touch evil.mjs" }));
+  assert.ok(targetsControlFileWrite(dir, "Bash", { command: "git -C .claude/hooks checkout -- pre-tool-use.mjs" }));
+  assert.ok(targetsControlFileWrite(dir, "Bash", { command: "cd .claude/hooks && rm *" }));
+  assert.ok(targetsControlFileWrite(dir, "Bash", { command: "cd .claude/role-os && git clean -fd" }));
+  assert.ok(targetsControlFileWrite(dir, "Bash", { command: "ls .claude && echo x > .claude/settings.json" }));
+  assert.equal(targetsControlFileWrite(dir, "Bash", { command: "echo hi > src/safe.mjs" }), null);
+
+  // checkControlFileProtection returns distinct action ids and fails closed on thrown getter
+  const capRes = checkControlFileProtection(dir, "Write", { file_path: CAPABILITIES_FILE });
+  assert.equal(capRes.denied, true);
+  assert.equal(capRes.action, "capabilities:write");
+  const ctrlRes = checkControlFileProtection(dir, "Edit", { file_path: ".claude/settings.json" });
+  assert.equal(ctrlRes.denied, true);
+  assert.equal(ctrlRes.action, "control-file:write");
+  assert.equal(checkControlFileProtection(dir, "Read", null).denied, false);
+
+  const throwingInput = {};
+  Object.defineProperty(throwingInput, "file_path", {
+    get() { throw new Error("getter exploded"); },
+  });
+  const guardErr = checkControlFileProtection(dir, "Write", throwingInput);
+  assert.equal(guardErr.denied, true);
+  assert.equal(guardErr.action, "control-file:error");
+
+  // capabilityGate catch block fails closed on unexpected runtime error
+  const throwingBash = {};
+  Object.defineProperty(throwingBash, "command", {
+    get() { throw new Error("command getter exploded"); },
+  });
+  const gateErr = capabilityGate(dir, "Bash", throwingBash, { force: true });
+  assert.equal(gateErr.denied, true);
+
+  // loadCapabilities fails closed on directory (read error), malformed JSON, and null manifest
+  const capDir = join(dir, ".claude", "role-os");
+  mkdirSync(join(capDir, "capabilities.json"), { recursive: true });
+  assert.throws(() => loadCapabilities(dir), /unparseable/);
+  rmSync(join(capDir, "capabilities.json"), { recursive: true, force: true });
+
+  writeFileSync(join(capDir, "capabilities.json"), "null", "utf-8");
+  assert.throws(() => loadCapabilities(dir), /got null/);
+  const nullGate = capabilityGate(dir, "Bash", bash("git push"), { force: true, capabilities: null });
+  assert.equal(nullGate.denied, true);
+  assert.match(nullGate.reason, /got null/);
 });
