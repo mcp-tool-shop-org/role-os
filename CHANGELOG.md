@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## [2.12.5] - 2026-12-29
+
+### Security
+- **Symlink-aware control-file protection & hardened HMAC state secret resolution ([#49](https://github.com/mcp-tool-shop-org/role-os/pull/49)):** Hardened `capability-gate.mjs` (`resolveCanonicalPath`, `matchProtectedControlPath`, `targetsCapabilitiesManifest`) to resolve deepest existing ancestors and chase dangling symlinks (failing closed on symlink loops) across both file tools and Bash `cd`/`pushd`/`git -C`, and hardened `resolveStateSecret` in `hook-utils.mjs` with `0700`/`0600` POSIX permissions, `O_NOFOLLOW` + `O_CREAT|O_EXCL` validated per-UID key files, and a CSPRNG ephemeral fallback replacing the hardcoded literal.
+
 ## [2.12.4] - 2026-12-29
 
 ### Security & Reliability
