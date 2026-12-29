@@ -5455,3 +5455,16 @@ window.PALETTE = {
   "brainstorm": "#c08bf0",
   "swarm": "#ff9d4d"
 };
+window.PALETTE_LIGHT = {
+  "core": "#46586e",
+  "engineering": "#0b6594",
+  "design": "#9c258c",
+  "marketing": "#ad3519",
+  "product": "#0b6f63",
+  "research": "#8a5200",
+  "growth": "#076b45",
+  "treatment": "#745908",
+  "deep-audit": "#36508c",
+  "brainstorm": "#6d39a3",
+  "swarm": "#9e4600"
+};
