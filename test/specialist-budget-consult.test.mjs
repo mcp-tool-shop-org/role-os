@@ -11,6 +11,7 @@ import {
   budgetConsultEnabled,
   BUDGET_ROLE,
 } from "../src/specialist/budget-consult.mjs";
+import { loadState } from "../src/specialist/state.mjs";
 
 const FORCE_SPECIALIST = { scoreFn: () => 1.0, oodFn: () => false };
 
@@ -179,5 +180,56 @@ describe("consultBudgetForManifest", () => {
     for (const step of m.steps) {
       assert.ok(step.budgetReceipt); // consult-error or failed-open — never undefined
     }
+  });
+
+  it("runs steps with bounded concurrency and preserves all state updates without lost writes", async () => {
+    const paths = fixturePaths();
+    const manifest = {
+      runId: "run-conc",
+      steps: Array.from({ length: 6 }, (_, i) => ({
+        stepIndex: i,
+        packetId: `run-conc-step-${i}`,
+        role: `Role-${i}`,
+        systemPrompt: "x".repeat(3500),
+        maxTurns: 5,
+      })),
+    };
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const delayedHttp = async () => {
+      inFlight += 1;
+      if (inFlight > maxInFlight) maxInFlight = inFlight;
+      await new Promise((r) => setTimeout(r, 25));
+      inFlight -= 1;
+      return {
+        ok: true,
+        status: 200,
+        error: null,
+        json: {
+          verdict: { spend_weighted: 55000 },
+          score: 0.95,
+          adapter_id: "budgeter-14b600-soup",
+          base_model: "Qwen/Qwen3-14B",
+          duration_ms: 25,
+        },
+      };
+    };
+
+    await consultBudgetForManifest(manifest, {
+      enabled: true,
+      paths,
+      nowIso: "2026-06-05T18:00:00Z",
+      httpFn: delayedHttp,
+      classifier: FORCE_SPECIALIST,
+      concurrency: 2,
+    });
+
+    assert.equal(maxInFlight, 2, "must bound concurrency to opts.concurrency=2");
+    for (const step of manifest.steps) {
+      assert.equal(step.budgetForecast.spend_weighted, 55000);
+      assert.equal(step.budgetReceipt.source, "specialist");
+    }
+    const state = loadState(paths.state);
+    assert.equal(state.dispatches.length, 6, "all 6 concurrent dispatches must be recorded in state");
   });
 });

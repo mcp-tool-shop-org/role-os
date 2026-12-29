@@ -22,7 +22,7 @@ import {
   generateSwarmManifest, validateSwarmManifest,
 } from "./swarm/domain-detect.mjs";
 import { resolveArtifactContent } from "./artifacts.mjs";
-import { runBuildGate, formatBuildGateStatus } from "./swarm/build-gate.mjs";
+import { runBuildGateAsync, formatBuildGateStatus } from "./swarm/build-gate.mjs";
 import {
   evaluateExitCondition,
   formatExitConditionReport,
@@ -424,7 +424,7 @@ function cmdApprove() {
 
 // ── roleos swarm verify ─────────────────────────────────────────────────────
 
-function cmdVerify() {
+async function cmdVerify() {
   const cwd = process.cwd();
   const manifestPath = join(cwd, MANIFEST_FILE);
 
@@ -516,7 +516,7 @@ function cmdVerify() {
   }
 
   // 5. Build gate — Phase 9 actually runs it (fail/vacuous = fail)
-  const bg = runBuildGate(cwd);
+  const bg = await runBuildGateAsync(cwd);
   console.log(formatBuildGateStatus(bg));
   if (!bg.pass || bg.vacuous) {
     healthy = false;

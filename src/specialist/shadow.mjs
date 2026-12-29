@@ -18,7 +18,7 @@
  * silently fall back (a typo'd K must not run the default cadence unnoticed).
  */
 
-import { readEvents, appendEvent } from "./events.mjs";
+import { readEventsTail, appendEvent } from "./events.mjs";
 
 export const SHADOW_DEFAULTS = {
   K: 20,
@@ -130,10 +130,12 @@ export function recordProbe(eventsPath, probe) {
  * @returns {{ probes: number, agreed: number, rate: number, shouldHalt: boolean }}
  */
 export function checkHalt(eventsPath, role, N = SHADOW_DEFAULTS.N, tau = SHADOW_DEFAULTS.TAU) {
-  const events = readEvents(eventsPath, { role, kind: ["shadow-probe", "clear-halt"] });
-  const lastClear = events.map((e) => e.kind).lastIndexOf("clear-halt");
-  const probesSinceClear = events.slice(lastClear + 1).filter((e) => e.kind === "shadow-probe");
-  const window = probesSinceClear.slice(-N);
+  const window = readEventsTail(eventsPath, {
+    role,
+    kind: "shadow-probe",
+    stopOnKind: "clear-halt",
+    limit: N,
+  });
   const probes = window.length;
   const agreed = window.filter((e) => e.data && e.data.agreed === true).length;
   const rate = probes === 0 ? 1 : agreed / probes;

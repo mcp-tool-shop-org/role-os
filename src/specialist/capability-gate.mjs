@@ -27,9 +27,57 @@
  */
 
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix, resolve } from "node:path";
 
 export const CAPABILITIES_FILE = ".claude/role-os/capabilities.json";
+
+const FILE_WRITE_TOOLS = new Set(["Write", "Edit", "NotebookEdit"]);
+const BASH_WRITE_RE =
+  /(?:^|[\s\d&])>>?\|?|\b(?:tee|cp|mv|rm|rmdir|unlink|truncate|touch|dd|install|ln|chmod|chown|patch|shred)\b|\bsed\b[^|;&\n]*(?:\s-i\b|--in-place\b)|\bperl\b[^|;&\n]*\s-[a-zA-Z]*i|\b(?:writeFileSync|writeFile|appendFileSync|appendFile|copyFileSync|copyFile|renameSync|rename|rmSync|unlinkSync|openSync|createWriteStream)\b|\b(?:node|python|python3|py|ruby|pwsh|powershell|bash|sh)\b[^|;&\n]*(?:-[ec]|-Command)\b|\b(?:Set-Content|Add-Content|Out-File|Remove-Item|Move-Item|Copy-Item|New-Item)\b|\b(?:curl|wget)\b[^|;&\n]*(?:-o|-O|--output|--output-document)\b|\bgit\b[^|;&\n]*(?:checkout|restore|reset|clean|rm|mv|apply)\b/i;
+
+/**
+ * Determine whether `rawPath` targets `.claude/role-os/capabilities.json`, handling relative,
+ * `./`, `../`, Windows backslash, and normalized paths.
+ */
+export function targetsCapabilitiesManifest(rawPath, cwd) {
+  if (typeof rawPath !== "string" || !rawPath.trim()) return false;
+  const trimmed = rawPath.trim();
+  const normalizedPosix = posix.normalize(trimmed.replace(/\\/g, "/")).replace(/^\.\//, "");
+  const lowerPosix = normalizedPosix.toLowerCase();
+  if (lowerPosix === CAPABILITIES_FILE || lowerPosix.endsWith("/" + CAPABILITIES_FILE)) {
+    return true;
+  }
+  if (cwd) {
+    const resolvedTarget = resolve(cwd, trimmed).replace(/\\/g, "/");
+    const resolvedManifest = resolve(cwd, CAPABILITIES_FILE).replace(/\\/g, "/");
+    if (process.platform === "win32"
+      ? resolvedTarget.toLowerCase() === resolvedManifest.toLowerCase()
+      : resolvedTarget === resolvedManifest) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Determine whether a tool call attempts to write, edit, redirect to, or otherwise mutate
+ * `.claude/role-os/capabilities.json` (self-grant bypass protection).
+ */
+export function targetsManifestWrite(cwd, toolName, call) {
+  if (!call || typeof call !== "object") return false;
+  if (FILE_WRITE_TOOLS.has(toolName)) {
+    const candidates = [call.file_path, call.path, call.notebook_path];
+    return candidates.some((p) => targetsCapabilitiesManifest(p, cwd));
+  }
+  if (toolName === "Bash" && typeof call.command === "string" && call.command) {
+    if (!BASH_WRITE_RE.test(call.command)) return false;
+    const tokens = call.command.split(/[\s'"`()=,;|&<>]+/);
+    for (const tok of tokens) {
+      if (tok && targetsCapabilitiesManifest(tok, cwd)) return true;
+    }
+  }
+  return false;
+}
 
 /** Opt-in flag, mirroring conformanceConsultEnabled(). Default OFF. */
 export function capabilityGateEnabled() {
@@ -171,18 +219,45 @@ function _grantHint(kind, actionId) {
  */
 export function capabilityGate(cwd, toolName, toolInput, opts = {}) {
   if (!opts.force && !capabilityGateEnabled()) return { denied: false };
-  let action;
+  let matched = [];
   try {
     const call = toolInput && typeof toolInput === "object" ? toolInput : {};
-    action = GATED_ACTIONS.find((a) => a.test(toolName, call));
-    if (!action) return { denied: false }; // not an irreversible action -> allow
+
+    // Self-grant protection: whenever the gate is enabled, agents must never write, edit,
+    // redirect to, or mutate `.claude/role-os/capabilities.json`.
+    if (targetsManifestWrite(cwd, toolName, call)) {
+      return {
+        denied: true,
+        action: "capabilities:write",
+        reason:
+          `Capability gate: modifying "${CAPABILITIES_FILE}" is forbidden while ROLEOS_CAPABILITY_GATE is enabled. ` +
+          `Agents cannot self-grant capabilities; the director must edit ${CAPABILITIES_FILE} manually.`,
+      };
+    }
+
+    matched = GATED_ACTIONS.filter((a) => a.test(toolName, call));
+    if (matched.length === 0) return { denied: false }; // not an irreversible action -> allow
+
     let manifest;
-    if (opts.capabilities) {
+    if (Object.hasOwn(opts, "capabilities") && opts.capabilities !== undefined) {
       manifest = opts.capabilities;
+      if (!manifest || typeof manifest !== "object" || Array.isArray(manifest)) {
+        const action = matched[0];
+        const problem = `capabilities.json is unparseable: expected a JSON object, got ${_jsonShape(manifest)} — failing closed`;
+        return {
+          denied: true,
+          action: action.id,
+          reason:
+            `Capability gate: "${action.label}" is an irreversible action requiring an explicit grant. ` +
+            `${problem}. Repair ${CAPABILITIES_FILE} so it is valid UTF-8 JSON (an object of action-id grants; ` +
+            `no trailing commas). Do not add a grant until the file parses — a malformed file denies every gated action.`,
+        };
+      }
     } else {
       try {
         manifest = loadCapabilities(cwd);
       } catch (err) {
+        const action = matched[0];
         const problem = err && err.code === "CAPABILITIES_UNPARSEABLE"
           ? err.message
           : `capabilities.json is unparseable: ${err && err.message ? err.message : err} — failing closed`;
@@ -196,22 +271,29 @@ export function capabilityGate(cwd, toolName, toolInput, opts = {}) {
         };
       }
     }
+
     const now = typeof opts.now === "number" && Number.isFinite(opts.now) ? opts.now : Date.now();
-    const problem = _grantProblem(manifest, action.id, now);
-    if (!problem) return { denied: false };
-    return {
-      denied: true,
-      action: action.id,
-      reason:
-        `Capability gate: "${action.label}" is an irreversible action requiring an explicit grant. ` +
-        `${problem.message}. ${_grantHint(problem.kind, action.id)} ` +
-        `(Note: the gate enforces only "granted"/"expires" — ` +
-        `a grant authorizes ALL matching ${action.label} calls; a "scope" field is informational only.)`,
-    };
+    // Evaluate EVERY matched gated action — deny if ANY matched action lacks a valid grant.
+    for (const action of matched) {
+      const problem = _grantProblem(manifest, action.id, now);
+      if (problem) {
+        return {
+          denied: true,
+          action: action.id,
+          reason:
+            `Capability gate: "${action.label}" is an irreversible action requiring an explicit grant. ` +
+            `${problem.message}. ${_grantHint(problem.kind, action.id)} ` +
+            `(Note: the gate enforces only "granted"/"expires" — ` +
+            `a grant authorizes ALL matching ${action.label} calls; a "scope" field is informational only.)`,
+        };
+      }
+    }
+    return { denied: false };
   } catch {
-    // A gate that errors must not silently allow an irreversible action: if a gated action matched
-    // but the grant cannot be evaluated, fail CLOSED (deny). If nothing matched, allow.
-    if (action) {
+    // A gate that errors must not silently allow an irreversible action: if any gated action
+    // matched (or manifest protection threw) and evaluation failed, fail CLOSED (deny).
+    if (matched.length > 0) {
+      const action = matched[0];
       return {
         denied: true,
         action: action.id,

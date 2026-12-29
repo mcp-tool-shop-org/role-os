@@ -207,7 +207,7 @@ describe("dispatchSpecialist — shadow probe", () => {
       let claudeCalls = 0;
       const claudeFn = async () => { claudeCalls += 1; return "supported"; };
       for (let i = 0; i < 4; i++) {
-        await dispatchSpecialist({
+        const { shadowProbe } = await dispatchSpecialist({
           role: "Verifier",
           input: {},
           claudeFn,
@@ -218,6 +218,7 @@ describe("dispatchSpecialist — shadow probe", () => {
           httpFn: specialistOk("supported"),
           shadow: { K: 2 },
         });
+        if (shadowProbe) await shadowProbe;
       }
       // Dispatches 2 and 4 should fire shadow probes → 2 extra Claude calls
       assert.equal(claudeCalls, 2);
@@ -232,13 +233,104 @@ describe("dispatchSpecialist — shadow probe", () => {
     try {
       writeRegistry(paths.registry);
       const claudeFn = async () => "unsupported"; // diverges from specialist
-      await dispatchSpecialist({
+      const { shadowProbe } = await dispatchSpecialist({
         role: "Verifier", input: {}, claudeFn, traceId: "t1", nowIso: NOW, paths,
         classifier: PASS, httpFn: specialistOk("supported"), shadow: { K: 1 },
       });
+      assert.ok(shadowProbe, "probe settlement handle must be returned");
+      const settled = await shadowProbe;
+      assert.equal(settled.agreed, false);
       const probes = readEvents(paths.events, { kind: "shadow-probe" });
       assert.equal(probes.length, 1);
       assert.equal(probes[0].data.agreed, false);
+    } finally { cleanup(); }
+  });
+
+  it("runs shadow probes asynchronously off the response path by default", async () => {
+    const { paths, cleanup } = tmpDir();
+    try {
+      writeRegistry(paths.registry);
+      let probeSettled = false;
+      const slowClaude = async () => {
+        await new Promise((r) => setTimeout(r, 60));
+        probeSettled = true;
+        return "supported";
+      };
+      const { result, receipt, shadowProbe } = await dispatchSpecialist({
+        role: "Verifier",
+        input: { claim: "async-probe" },
+        claudeFn: slowClaude,
+        traceId: "t-async",
+        nowIso: NOW,
+        paths,
+        classifier: PASS,
+        httpFn: specialistOk("supported"),
+        shadow: { K: 1 },
+      });
+      // Specialist verdict returns BEFORE slowClaude settles.
+      assert.equal(result, "supported");
+      assert.equal(probeSettled, false);
+      assert.equal(receipt.shadow.fired, true);
+      assert.equal(receipt.shadow.status, "pending");
+      assert.ok(shadowProbe);
+
+      const settled = await shadowProbe;
+      assert.equal(probeSettled, true);
+      assert.equal(settled.status, "settled");
+      assert.equal(settled.agreed, true);
+      assert.equal(readEvents(paths.events, { kind: "shadow-probe" }).length, 1);
+    } finally { cleanup(); }
+  });
+
+  it("supports syncShadow: true for deterministic inline settlement", async () => {
+    const { paths, cleanup } = tmpDir();
+    try {
+      writeRegistry(paths.registry);
+      let probeSettled = false;
+      const claudeFn = async () => {
+        await new Promise((r) => setTimeout(r, 15));
+        probeSettled = true;
+        return "supported";
+      };
+      const { result, receipt } = await dispatchSpecialist({
+        role: "Verifier",
+        input: {},
+        claudeFn,
+        traceId: "t-sync",
+        nowIso: NOW,
+        paths,
+        classifier: PASS,
+        httpFn: specialistOk("supported"),
+        shadow: { K: 1 },
+        syncShadow: true,
+      });
+      assert.equal(result, "supported");
+      assert.equal(probeSettled, true);
+      assert.equal(receipt.shadow.status, "settled");
+      assert.equal(receipt.shadow.agreed, true);
+    } finally { cleanup(); }
+  });
+
+  it("handles incomparable shadow probes without recording a disagreement", async () => {
+    const { paths, cleanup } = tmpDir();
+    try {
+      writeRegistry(paths.registry);
+      const { shadowProbe } = await dispatchSpecialist({
+        role: "Verifier",
+        input: {},
+        claudeFn: async () => "abstain",
+        agreeFn: () => null,
+        traceId: "t-incomp",
+        nowIso: NOW,
+        paths,
+        classifier: PASS,
+        httpFn: specialistOk("supported"),
+        shadow: { K: 1 },
+      });
+      const settled = await shadowProbe;
+      assert.equal(settled.fired, false);
+      assert.equal(settled.skipped, "incomparable");
+      assert.equal(readEvents(paths.events, { kind: "shadow-probe" }).length, 0);
     } finally { cleanup(); }
   });
 });
@@ -253,12 +345,13 @@ describe("dispatchSpecialist — andon halt", () => {
       // Tiny window: K=1 (every dispatch is a probe), N=5, tau=0.4 → halt when ≥3/5 disagree
       const claudeFn = async () => "unsupported"; // always disagrees
       for (let i = 0; i < 5; i++) {
-        await dispatchSpecialist({
+        const { shadowProbe } = await dispatchSpecialist({
           role: "Verifier", input: {}, claudeFn,
           traceId: `t${i}`, nowIso: NOW, paths,
           classifier: PASS, httpFn: specialistOk("supported"),
           shadow: { K: 1, N: 5, tau: 0.4 },
         });
+        if (shadowProbe) await shadowProbe;
       }
       // After 5 disagreements, halt should fire
       const halts = readEvents(paths.events, { kind: "halt" });
@@ -278,11 +371,12 @@ describe("dispatchSpecialist — andon halt", () => {
       // Trigger the halt with tight thresholds.
       const claudeFn = async () => "B";
       for (let i = 0; i < 5; i++) {
-        await dispatchSpecialist({
+        const { shadowProbe } = await dispatchSpecialist({
           role: "Verifier", input: {}, claudeFn,
           traceId: `t${i}`, nowIso: NOW, paths,
           classifier: PASS, httpFn: specialistOk("A"), shadow: { K: 1, N: 5, tau: 0.4 },
         });
+        if (shadowProbe) await shadowProbe;
       }
       // Now make a new dispatch and ensure the specialist HTTP is NOT called
       let httpCalls = 0;
@@ -295,6 +389,78 @@ describe("dispatchSpecialist — andon halt", () => {
       assert.equal(httpCalls, 0);
       assert.equal(receipt.decision.reason, "shadow_probe_halt");
       assert.equal(receipt.source, "claude");
+    } finally { cleanup(); }
+  });
+
+  it("reloads latest state before persisting halt so concurrent dispatches do not drop updates", async () => {
+    const { paths, cleanup } = tmpDir();
+    try {
+      writeRegistry(paths.registry, { entryOver: { workload_quota: 1.0 } });
+      let releaseProbe;
+      const delayedClaude = () => new Promise((resolve) => { releaseProbe = () => resolve("B"); });
+
+      // First dispatch triggers a slow shadow probe (N=1, K=1 -> will halt upon settlement)
+      const first = await dispatchSpecialist({
+        role: "Verifier",
+        input: {},
+        claudeFn: delayedClaude,
+        traceId: "t-halt-1",
+        nowIso: NOW,
+        paths,
+        classifier: PASS,
+        httpFn: specialistOk("A"),
+        shadow: { K: 1, N: 1, tau: 0.1 },
+      });
+      // While the probe is still pending, run 3 concurrent dispatches (K=99 so they don't probe)
+      await Promise.all([1, 2, 3].map((i) =>
+        dispatchSpecialist({
+          role: "Verifier",
+          input: {},
+          claudeFn: async () => "A",
+          traceId: `t-conc-${i}`,
+          nowIso: NOW,
+          paths,
+          classifier: PASS,
+          httpFn: specialistOk("A"),
+          shadow: { K: 99 },
+        }),
+      ));
+      // Now settle the halting probe
+      releaseProbe();
+      await first.shadowProbe;
+
+      const state = loadState(paths.state);
+      assert.equal(getHalt(state, "Verifier").halted, true, "halt must be persisted");
+      assert.equal(state.dispatches.length, 4, "all 4 dispatches must be preserved (no lost updates)");
+    } finally { cleanup(); }
+  });
+
+  it("surfaces STATE_PERSIST_ERROR via shadowProbe rejection and onShadowError hook", async () => {
+    const { dir, paths, cleanup } = tmpDir();
+    try {
+      writeRegistry(paths.registry, { entryOver: { workload_quota: 1.0 } });
+      // Place state path under a file blocker so saveState throws on halt persist
+      const blocker = join(dir, "state-blocker");
+      writeFileSync(blocker, "not-a-dir");
+      const badStatePaths = { ...paths, state: join(blocker, "state.json") };
+
+      const hookErrors = [];
+      const { result, shadowProbe } = await dispatchSpecialist({
+        role: "Verifier",
+        input: {},
+        claudeFn: async () => "B",
+        traceId: "t-persist-err",
+        nowIso: NOW,
+        paths: badStatePaths,
+        classifier: PASS,
+        httpFn: specialistOk("A"),
+        shadow: { K: 1, N: 1, tau: 0.1 },
+        onShadowError: (err) => hookErrors.push(err),
+      });
+      assert.equal(result, "A");
+      await assert.rejects(shadowProbe, (err) => err.code === "STATE_PERSIST_ERROR");
+      assert.equal(hookErrors.length, 1);
+      assert.equal(hookErrors[0].code, "STATE_PERSIST_ERROR");
     } finally { cleanup(); }
   });
 });

@@ -20,7 +20,7 @@
  * design/citation-verification-runner.md (Local-panel seat).
  */
 
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 
 /** The offload command, overridable for non-default rigs. */
 export const DEFAULT_OFFLOAD_PYTHON = process.env.OFFLOAD_PYTHON || "python";
@@ -63,6 +63,33 @@ function defaultOffloadExec(cmd, args, { timeout, cwd, env }) {
       stderr: (err.stderr || "").toString(),
     };
   }
+}
+
+/** Async non-blocking default exec using `execFile`, capturing stdout even on non-zero exit. */
+function defaultOffloadExecAsync(cmd, args, { timeout, cwd, env }) {
+  return new Promise((resolve, reject) => {
+    execFile(cmd, args, {
+      cwd,
+      timeout,
+      env,
+      encoding: "utf8",
+      maxBuffer: 16 * 1024 * 1024,
+    }, (err, stdout, stderr) => {
+      if (err) {
+        if (err.code === "ENOENT") return reject(err);
+        return resolve({
+          status: typeof err.code === "number" ? err.code : (err.status ?? 1),
+          stdout: (stdout || "").toString(),
+          stderr: (stderr || "").toString(),
+        });
+      }
+      resolve({
+        status: 0,
+        stdout: (stdout || "").toString(),
+        stderr: (stderr || "").toString(),
+      });
+    });
+  });
 }
 
 function tryParseJson(text) {
@@ -219,6 +246,154 @@ export function runOffloadPanel(supported, options = {}) {
     disagreements,
     ...(detail ? { detail } : {}),
     // unreachable iff we never got a single parseable verdict AND something errored
+    ...(anyError && !reachable ? { unreachable: true } : {}),
+  };
+}
+
+/**
+ * Async bounded-concurrency version of `runOffloadPanel` using non-blocking `execFile`.
+ * Preserves exact `PanelResult` shape, deterministic citation ordering, `ENOENT` short-circuiting,
+ * and `applyLocalPanel` monotone-tightening semantics.
+ *
+ * @param {PanelCitation[]} supported
+ * @param {object} [options]
+ * @param {Function} [options.exec]        injectable async/sync (cmd,args,{timeout,cwd,env}) -> {status,stdout,stderr}
+ * @param {number}   [options.concurrency=2] max concurrent offload invocations (small default avoids VRAM thrash)
+ * @param {string}   [options.python]
+ * @param {string}   [options.script]
+ * @param {string}   [options.base]
+ * @param {string}   [options.seats]
+ * @param {number}   [options.timeout]
+ * @param {string}   [options.cwd]
+ * @returns {Promise<PanelResult>}
+ */
+export async function runOffloadPanelAsync(supported, options = {}) {
+  const exec = options.exec || defaultOffloadExecAsync;
+  const python = options.python || DEFAULT_OFFLOAD_PYTHON;
+  let script = options.script ?? DEFAULT_OFFLOAD_SCRIPT;
+  const base = options.base ?? (process.env.LLAMASWAP_BASE || "");
+  const seatsOpt = options.seats ?? (process.env.OFFLOAD_PANEL_SEATS || "");
+  const timeout = options.timeout ?? 300_000;
+  const cwd = options.cwd ?? process.cwd();
+  const limit = Math.max(1, Number.isInteger(options.concurrency) && options.concurrency > 0 ? options.concurrency : 2);
+
+  if (!script) {
+    if (exec === defaultOffloadExecAsync) {
+      return {
+        requested: true,
+        reachable: false,
+        unreachable: true,
+        seats: [],
+        checked: 0,
+        perCitation: [],
+        disagreements: [],
+        detail: "panel not configured: set OFFLOAD_SCRIPT to the offload verify script path",
+      };
+    }
+    script = "offload.py";
+  }
+
+  const env = {
+    ...process.env,
+    PYTHONIOENCODING: "utf-8",
+    PYTHONUTF8: "1",
+    ...(base ? { LLAMASWAP_BASE: base } : {}),
+    ...(seatsOpt ? { OFFLOAD_PANEL_SEATS: seatsOpt } : {}),
+  };
+
+  const results = new Array(supported.length);
+  let nextIdx = 0;
+  let abortedOnEnoent = false;
+
+  async function worker() {
+    while (!abortedOnEnoent && nextIdx < supported.length) {
+      const idx = nextIdx++;
+      const c = supported[idx];
+      if (!c.evidence) {
+        results[idx] = {
+          entry: { id: c.id, identifier: c.identifier, panel_verdict: "no_evidence", seats: [] },
+          reachable: false,
+          error: false,
+          detail: "",
+          disagreement: null,
+        };
+        continue;
+      }
+      const args = [
+        script, "verify", "--panel", "--json",
+        "--claim", c.claim,
+        "--evidence", c.evidence,
+      ];
+      let res;
+      try {
+        res = await exec(python, args, { timeout, cwd, env });
+      } catch (err) {
+        if (err && err.code === "ENOENT") abortedOnEnoent = true;
+        results[idx] = {
+          entry: { id: c.id, identifier: c.identifier, panel_verdict: "error", seats: [] },
+          reachable: false,
+          error: true,
+          detail: `offload not runnable: ${err.code || err.message}`,
+          disagreement: null,
+        };
+        if (abortedOnEnoent) break;
+        continue;
+      }
+      const parsed = tryParseJson((res.stdout || "").toString());
+      if (!parsed || typeof parsed.verdict !== "string") {
+        results[idx] = {
+          entry: { id: c.id, identifier: c.identifier, panel_verdict: "error", seats: [] },
+          reachable: false,
+          error: true,
+          detail: `offload produced no parseable panel JSON (exit ${res.status}): ${(res.stderr || res.stdout || "").toString().slice(0, 200)}`,
+          disagreement: null,
+        };
+        continue;
+      }
+      const parsedSeats = Array.isArray(parsed.seats) ? parsed.seats.map((s) => s.model).filter(Boolean) : [];
+      const verdict = String(parsed.verdict).toLowerCase();
+      results[idx] = {
+        entry: { id: c.id, identifier: c.identifier, panel_verdict: verdict, seats: parsedSeats },
+        reachable: true,
+        error: false,
+        detail: "",
+        disagreement: verdict !== "supported"
+          ? { id: c.id, identifier: c.identifier, prism: "supported", panel: verdict }
+          : null,
+      };
+    }
+  }
+
+  const workerCount = Math.min(limit, supported.length);
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+
+  const perCitation = [];
+  const disagreements = [];
+  const seatModels = new Set();
+  let reachable = false;
+  let anyError = false;
+  let detail = "";
+
+  for (let i = 0; i < results.length; i++) {
+    const r = results[i];
+    if (!r) continue; // skipped after ENOENT short-circuit
+    perCitation.push(r.entry);
+    for (const m of r.entry.seats) seatModels.add(m);
+    if (r.reachable) reachable = true;
+    if (r.error) anyError = true;
+    if (r.detail && !detail) detail = r.detail;
+    if (r.disagreement) disagreements.push(r.disagreement);
+  }
+
+  const checked = perCitation.filter((p) => p.panel_verdict !== "error" && p.panel_verdict !== "no_evidence").length;
+  return {
+    requested: true,
+    reachable,
+    seats: [...seatModels],
+    checked,
+    perCitation,
+    disagreements,
+    ...(detail ? { detail } : {}),
     ...(anyError && !reachable ? { unreachable: true } : {}),
   };
 }

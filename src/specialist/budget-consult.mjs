@@ -70,38 +70,49 @@ export function budgetConsultEnabled() {
  * @param {Function}[opts.httpFn]    injectable HTTP for the specialist call (tests)
  * @param {object}  [opts.classifier]
  * @param {object}  [opts.shadow]
+ * @param {number}  [opts.concurrency=4] max concurrent specialist calls
  * @returns {Promise<object>} the same manifest, enriched
  */
 export async function consultBudgetForManifest(manifest, opts = {}) {
-  const { enabled = budgetConsultEnabled(), paths, nowIso, httpFn, classifier, shadow } = opts;
+  const { enabled = budgetConsultEnabled(), paths, nowIso, httpFn, classifier, shadow, concurrency = 4 } = opts;
   if (!enabled || !manifest?.steps?.length) return manifest;
 
-  for (const step of manifest.steps) {
-    try {
-      const { result, receipt } = await dispatchSpecialist({
-        role: BUDGET_ROLE,
-        input: budgetInputForStep(step, manifest.steps.length),
-        claudeFn: async (i) => deterministicBudget(i),
-        agreeFn: budgetAgree,
-        traceId: `${manifest.runId || "run"}-${step.packetId ?? step.stepIndex}-budget`,
-        nowIso: nowIso || new Date().toISOString(),
-        ...(paths ? { paths } : {}),
-        ...(httpFn ? { httpFn } : {}),
-        ...(classifier ? { classifier } : {}),
-        ...(shadow ? { shadow } : {}),
-      });
-      step.budgetForecast = result;
-      step.budgetReceipt = receipt;
-    } catch (err) {
-      // A budget consult must never break manifest assembly — record the error and move on.
-      step.budgetReceipt = {
-        schema: "roleos-specialist-receipt/v1",
-        role: BUDGET_ROLE,
-        source: "consult-error",
-        error: String(err && err.message ? err.message : err),
-      };
+  const limit = Math.max(1, Number.isInteger(concurrency) && concurrency > 0 ? concurrency : 4);
+  let nextIdx = 0;
+
+  async function worker() {
+    while (nextIdx < manifest.steps.length) {
+      const idx = nextIdx++;
+      const step = manifest.steps[idx];
+      try {
+        const { result, receipt } = await dispatchSpecialist({
+          role: BUDGET_ROLE,
+          input: budgetInputForStep(step, manifest.steps.length),
+          claudeFn: async (i) => deterministicBudget(i),
+          agreeFn: budgetAgree,
+          traceId: `${manifest.runId || "run"}-${step.packetId ?? step.stepIndex}-budget`,
+          nowIso: nowIso || new Date().toISOString(),
+          ...(paths ? { paths } : {}),
+          ...(httpFn ? { httpFn } : {}),
+          ...(classifier ? { classifier } : {}),
+          ...(shadow ? { shadow } : {}),
+        });
+        step.budgetForecast = result;
+        step.budgetReceipt = receipt;
+      } catch (err) {
+        // A budget consult must never break manifest assembly — record the error and move on.
+        step.budgetReceipt = {
+          schema: "roleos-specialist-receipt/v1",
+          role: BUDGET_ROLE,
+          source: "consult-error",
+          error: String(err && err.message ? err.message : err),
+        };
+      }
     }
   }
+
+  const workerCount = Math.min(limit, manifest.steps.length);
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
   return manifest;
 }
 

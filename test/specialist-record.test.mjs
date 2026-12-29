@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildRecord, deriveTechniques, SHADOW_VERIFIED_MIN_PROBES } from "../src/specialist/record.mjs";
+import { buildRecord, loadWorkspaceSnapshot, loadWorkspaceSnapshotAsync, deriveTechniques, SHADOW_VERIFIED_MIN_PROBES } from "../src/specialist/record.mjs";
 
 // The Record: assembled read-only from real ledgers; absent ledgers yield explicit empty
 // states, techniques fire only on receipt-backed predicates (design/specialists-layer.md
@@ -331,5 +331,52 @@ describe("buildRecord — divergence runs the drift detector when an exam refere
     assert.equal(r.divergence.status, "monitored-lowpower"); // no drift, N=200 < N_TRUST → inconclusive
     assert.equal(r.divergence.drift.fires, false);
     assert.equal(r.divergence.n, 200);
+  });
+});
+
+describe("loadWorkspaceSnapshot + buildRecord roster/full parity (407c16ff)", () => {
+  let dir;
+  before(() => {
+    dir = mkdtempSync(join(tmpdir(), "roleos-record-snap-"));
+    writeRegistry(dir);
+    appendEvents(dir, [
+      { kind: "register", role: ROLE, ts: "2026-06-05T16:23:45.076Z", data: { version_id: "v-test-1", certified_level: "L5" } },
+      { kind: "promote", role: ROLE, ts: "2026-06-05T16:23:45.147Z", data: { from_version: null, to_version: "v-test-1", certified_level: "L5" } },
+    ]);
+    mkdirSync(join(dir, ".claude", "runs"), { recursive: true });
+    writeFileSync(join(dir, ".claude", "runs", "run-snap-1.json"), JSON.stringify({
+      id: "run-snap-1",
+      steps: [
+        { role: ROLE, produces: "budget-forecast", status: "completed", completedAt: "2026-06-08T10:00:00Z" },
+        { role: "Judge", produces: "verdict", status: "completed", completedAt: "2026-06-08T11:00:00Z" },
+      ],
+    }));
+    mkdirSync(join(dir, ".claude", "calibration"), { recursive: true });
+    writeFileSync(join(dir, ".claude", "calibration", "outcome-ledger.jsonl"),
+      JSON.stringify({ runId: "run-snap-1", completionStatus: "completed", rolesUsed: [ROLE, "Judge"], corrections: 0, rejectedVerdicts: 0 }) + "\n");
+  });
+  after(() => { rmSync(dir, { recursive: true, force: true }); });
+
+  it("full snapshot record (sync and async) matches direct buildRecord identically", async () => {
+    const snapshot = loadWorkspaceSnapshot(dir);
+    const asyncSnapshot = await loadWorkspaceSnapshotAsync(dir);
+    const direct = buildRecord(ROLE, { cwd: dir });
+    assert.deepEqual(buildRecord(ROLE, { cwd: dir, snapshot }), direct);
+    assert.deepEqual(buildRecord(ROLE, { cwd: dir, snapshot: asyncSnapshot }), direct);
+    const judgeDirect = buildRecord("Judge", { cwd: dir });
+    assert.deepEqual(buildRecord("Judge", { cwd: dir, snapshot }), judgeDirect);
+    assert.deepEqual(buildRecord("Judge", { cwd: dir, snapshot: asyncSnapshot }), judgeDirect);
+  });
+
+  it("roster mode skips dispatchWindow, outcomes, and divergence while keeping certification, reps, and techniques identical", () => {
+    const snapshot = loadWorkspaceSnapshot(dir);
+    const direct = buildRecord(ROLE, { cwd: dir });
+    const roster = buildRecord(ROLE, { cwd: dir, snapshot, roster: true });
+    assert.deepEqual(roster.certification, direct.certification);
+    assert.deepEqual(roster.repsEvents, direct.repsEvents);
+    assert.deepEqual(roster.techniques, direct.techniques);
+    assert.equal(roster.field.dispatchWindow, null);
+    assert.equal(roster.field.outcomes, null);
+    assert.equal(roster.divergence.status, "unmonitored");
   });
 });
