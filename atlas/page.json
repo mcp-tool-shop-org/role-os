@@ -65,246 +65,84 @@
   ],
   "changes": {
     "fileCounts": {
-      "added": 4,
+      "added": 3,
       "assigned": 0,
-      "changed": 25,
+      "changed": 37,
       "moved": 0,
-      "parts": 4,
+      "parts": 8,
       "removed": 0,
       "unassigned": 0
     },
     "items": [
       {
         "kind": "door",
-        "sentence": "CI now also runs test/artifacts-cmd.test.mjs, test/artifacts.test.mjs, test/audit-cmd.test.mjs and 73 more.",
+        "sentence": "CI now also runs test/dossier-accessibility.test.mjs, test/review-ui-a11y.test.mjs and test/site-a11y.test.mjs.",
         "subjects": [
           ".github/workflows/ci.yml",
-          "test/artifacts-cmd.test.mjs",
-          "test/artifacts.test.mjs",
-          "test/audit-cmd.test.mjs",
-          "test/audit-p5.test.mjs",
-          "test/brainstorm-golden-run.test.mjs",
-          "test/brainstorm-render.test.mjs",
-          "test/brainstorm-roles.test.mjs",
-          "test/brainstorm.test.mjs",
-          "test/calibration.test.mjs",
-          "test/capability-gate.test.mjs",
-          "test/citation-panel.test.mjs",
-          "test/cli.test.mjs",
-          "test/composite.test.mjs",
-          "test/conflicts.test.mjs",
-          "test/crew-cmd.test.mjs",
-          "test/decompose.test.mjs",
-          "test/deep-audit-proof.test.mjs",
-          "test/dispatch.test.mjs",
-          "test/dossier-prompt.test.mjs",
-          "test/entry-trials.test.mjs",
-          "test/entry.test.mjs",
-          "test/escalation.test.mjs",
-          "test/evidence.test.mjs",
-          "test/fuzz.test.js",
-          "test/hooks.test.mjs",
-          "test/jury.test.mjs",
-          "test/knowledge-eval.test.mjs",
-          "test/knowledge-integration.test.mjs",
-          "test/knowledge-mission.test.mjs",
-          "test/knowledge-prompt.test.mjs",
-          "test/knowledge.test.mjs",
-          "test/learned-selection.test.mjs",
-          "test/live-tool-contracts.test.mjs",
-          "test/mission-cmd.test.mjs",
-          "test/mission-run.test.mjs",
-          "test/mission-trials.test.mjs",
-          "test/mission.test.mjs",
-          "test/packs-cmd.test.mjs",
-          "test/packs.test.mjs",
-          "test/recipe-card.test.mjs",
-          "test/regression-capability-hook.test.mjs",
-          "test/regression-citations.test.mjs",
-          "test/regression-pack-steps.test.mjs",
-          "test/regression-review-routing.test.mjs",
-          "test/regression-specialist-quota.test.mjs",
-          "test/regression-swarm-audit-cmd.test.mjs",
-          "test/replan.test.mjs",
-          "test/route.test.mjs",
-          "test/run-cmd.test.mjs",
-          "test/run-trials.test.mjs",
-          "test/run.test.mjs",
-          "test/session.test.mjs",
-          "test/specialist-budget-consult.test.mjs",
-          "test/specialist-client.test.mjs",
-          "test/specialist-cmd.test.mjs",
-          "test/specialist-conformance-consult.test.mjs",
-          "test/specialist-dispatch.test.mjs",
-          "test/specialist-drift.test.mjs",
-          "test/specialist-e2e.test.mjs",
-          "test/specialist-field-log.test.mjs",
-          "test/specialist-gate.test.mjs",
-          "test/specialist-record.test.mjs",
-          "test/specialist-registry.test.mjs",
-          "test/specialist-shadow.test.mjs",
-          "test/specialist-state.test.mjs",
-          "test/specialist-training-programs.test.mjs",
-          "test/swarm-build-gate.test.mjs",
-          "test/swarm-domain-detect.test.mjs",
-          "test/swarm-exit-condition.test.mjs",
-          "test/swarm-persist-bridge.test.mjs",
-          "test/swarm.test.mjs",
-          "test/tool-constraints.test.mjs",
-          "test/trial.test.mjs",
-          "test/verify-citations.test.mjs",
-          "test/verify-claims.test.mjs",
-          "test/version.test.mjs"
+          "test/dossier-accessibility.test.mjs",
+          "test/review-ui-a11y.test.mjs",
+          "test/site-a11y.test.mjs"
         ]
       },
       {
         "kind": "door",
-        "sentence": "CI no longer runs test/.",
-        "subjects": [
-          ".github/workflows/ci.yml",
-          "test/"
-        ]
-      },
-      {
-        "kind": "door",
-        "sentence": "Release now also runs test/artifacts-cmd.test.mjs, test/artifacts.test.mjs, test/audit-cmd.test.mjs and 73 more.",
+        "sentence": "Release now also runs test/dossier-accessibility.test.mjs, test/review-ui-a11y.test.mjs and test/site-a11y.test.mjs.",
         "subjects": [
           ".github/workflows/release.yml",
-          "test/artifacts-cmd.test.mjs",
-          "test/artifacts.test.mjs",
-          "test/audit-cmd.test.mjs",
-          "test/audit-p5.test.mjs",
-          "test/brainstorm-golden-run.test.mjs",
-          "test/brainstorm-render.test.mjs",
-          "test/brainstorm-roles.test.mjs",
-          "test/brainstorm.test.mjs",
-          "test/calibration.test.mjs",
-          "test/capability-gate.test.mjs",
-          "test/citation-panel.test.mjs",
-          "test/cli.test.mjs",
-          "test/composite.test.mjs",
-          "test/conflicts.test.mjs",
-          "test/crew-cmd.test.mjs",
-          "test/decompose.test.mjs",
-          "test/deep-audit-proof.test.mjs",
-          "test/dispatch.test.mjs",
-          "test/dossier-prompt.test.mjs",
-          "test/entry-trials.test.mjs",
-          "test/entry.test.mjs",
-          "test/escalation.test.mjs",
-          "test/evidence.test.mjs",
-          "test/fuzz.test.js",
-          "test/hooks.test.mjs",
-          "test/jury.test.mjs",
-          "test/knowledge-eval.test.mjs",
-          "test/knowledge-integration.test.mjs",
-          "test/knowledge-mission.test.mjs",
-          "test/knowledge-prompt.test.mjs",
-          "test/knowledge.test.mjs",
-          "test/learned-selection.test.mjs",
-          "test/live-tool-contracts.test.mjs",
-          "test/mission-cmd.test.mjs",
-          "test/mission-run.test.mjs",
-          "test/mission-trials.test.mjs",
-          "test/mission.test.mjs",
-          "test/packs-cmd.test.mjs",
-          "test/packs.test.mjs",
-          "test/recipe-card.test.mjs",
-          "test/regression-capability-hook.test.mjs",
-          "test/regression-citations.test.mjs",
-          "test/regression-pack-steps.test.mjs",
-          "test/regression-review-routing.test.mjs",
-          "test/regression-specialist-quota.test.mjs",
-          "test/regression-swarm-audit-cmd.test.mjs",
-          "test/replan.test.mjs",
-          "test/route.test.mjs",
-          "test/run-cmd.test.mjs",
-          "test/run-trials.test.mjs",
-          "test/run.test.mjs",
-          "test/session.test.mjs",
-          "test/specialist-budget-consult.test.mjs",
-          "test/specialist-client.test.mjs",
-          "test/specialist-cmd.test.mjs",
-          "test/specialist-conformance-consult.test.mjs",
-          "test/specialist-dispatch.test.mjs",
-          "test/specialist-drift.test.mjs",
-          "test/specialist-e2e.test.mjs",
-          "test/specialist-field-log.test.mjs",
-          "test/specialist-gate.test.mjs",
-          "test/specialist-record.test.mjs",
-          "test/specialist-registry.test.mjs",
-          "test/specialist-shadow.test.mjs",
-          "test/specialist-state.test.mjs",
-          "test/specialist-training-programs.test.mjs",
-          "test/swarm-build-gate.test.mjs",
-          "test/swarm-domain-detect.test.mjs",
-          "test/swarm-exit-condition.test.mjs",
-          "test/swarm-persist-bridge.test.mjs",
-          "test/swarm.test.mjs",
-          "test/tool-constraints.test.mjs",
-          "test/trial.test.mjs",
-          "test/verify-citations.test.mjs",
-          "test/verify-claims.test.mjs",
-          "test/version.test.mjs"
+          "test/dossier-accessibility.test.mjs",
+          "test/review-ui-a11y.test.mjs",
+          "test/site-a11y.test.mjs"
         ]
       },
       {
-        "kind": "door",
-        "sentence": "And 2 more changes to doors.",
+        "kind": "landing",
+        "sentence": ".claude/hooks/pre-tool-use.mjs is now read by test/regression-capability-hook.test.mjs.",
+        "subjects": [
+          ".claude/hooks/pre-tool-use.mjs",
+          "test/regression-capability-hook.test.mjs"
+        ]
+      },
+      {
+        "kind": "landing",
+        "sentence": ".github/dependabot.yml is now read by test/site-a11y.test.mjs.",
+        "subjects": [
+          ".github/dependabot.yml",
+          "test/site-a11y.test.mjs"
+        ]
+      },
+      {
+        "kind": "landing",
+        "sentence": ".github/workflows/ci.yml is now read by test/site-a11y.test.mjs.",
+        "subjects": [
+          ".github/workflows/ci.yml",
+          "test/site-a11y.test.mjs"
+        ]
+      },
+      {
+        "kind": "landing",
+        "sentence": "And 7 more new writers and readers of places.",
         "subjects": []
       },
       {
         "kind": "counts",
-        "sentence": "4 files added and 25 changed content, across 4 parts.",
+        "sentence": "3 files added and 37 changed content, across 8 parts.",
         "subjects": []
       }
     ],
     "since": {
-      "commit": "f1b71fcc7eae99408aa03649a04ff9724aeac668",
-      "generatedAt": "2026-12-05T18:21:55.066Z"
+      "commit": "a6c6012abcf33a648e72201758ed99ef6e440624",
+      "generatedAt": "2026-12-09T04:31:01.254Z"
     },
     "unchanged": false
   },
-  "changesTogether": [
-    {
-      "a": "src/specialist/training-programs.mjs",
-      "b": "test/specialist-training-programs.test.mjs",
-      "either": 6,
-      "partLabels": [
-        "src",
-        "test"
-      ],
-      "parts": [
-        "src",
-        "test"
-      ],
-      "relation": "b-imports-a",
-      "shared": 5
-    },
-    {
-      "a": "src/specialist/record.mjs",
-      "b": "test/specialist-record.test.mjs",
-      "either": 10,
-      "partLabels": [
-        "src",
-        "test"
-      ],
-      "parts": [
-        "src",
-        "test"
-      ],
-      "relation": "b-imports-a",
-      "shared": 5
-    }
-  ],
+  "changesTogether": [],
   "changesTogetherNote": [
-    "Confidence is low: fewer than 25 source files reach 10 revisions in the window.",
-    "Window: 180 days; a pair counts from 3 shared commits, since 2 source files reach 10 revisions; the floor rises to 10 when 25 do."
+    "Window: 180 days; a pair counts from 3 shared commits, since 0 source files reach 10 revisions; the floor rises to 10 when 25 do."
   ],
   "changesTogetherWithTests": 0,
-  "commit": "a6c6012abcf33a648e72201758ed99ef6e440624",
+  "commit": "b41c45e53bc219aaa945f6d25b48beffe1ea7ffa",
   "defaultBranch": "main",
-  "derived": "15 parts, mostly JavaScript (171 files), Python (30), Astro (2), CSS (2), HTML (2) and TypeScript (2). Work enters through 5 doors; the busiest is CI, which reaches 4 parts. It publishes to npm. It deploys a site to GitHub Pages. People run roleos.",
+  "derived": "15 parts, mostly JavaScript (174 files), Python (30), Astro (2), CSS (2), HTML (2) and TypeScript (2). Work enters through 5 doors; the busiest is CI, which reaches 4 parts. It publishes to npm. It deploys a site to GitHub Pages. People run roleos.",
   "doors": [
     {
       "checks": [],
@@ -324,7 +162,7 @@
         {
           "boundary": "test",
           "depth": 0,
-          "files": 76
+          "files": 79
         },
         {
           "boundary": "tools",
@@ -358,6 +196,7 @@
         "test/decompose.test.mjs",
         "test/deep-audit-proof.test.mjs",
         "test/dispatch.test.mjs",
+        "test/dossier-accessibility.test.mjs",
         "test/dossier-prompt.test.mjs",
         "test/entry-trials.test.mjs",
         "test/entry.test.mjs",
@@ -387,11 +226,13 @@
         "test/regression-specialist-quota.test.mjs",
         "test/regression-swarm-audit-cmd.test.mjs",
         "test/replan.test.mjs",
+        "test/review-ui-a11y.test.mjs",
         "test/route.test.mjs",
         "test/run-cmd.test.mjs",
         "test/run-trials.test.mjs",
         "test/run.test.mjs",
         "test/session.test.mjs",
+        "test/site-a11y.test.mjs",
         "test/specialist-budget-consult.test.mjs",
         "test/specialist-client.test.mjs",
         "test/specialist-cmd.test.mjs",
@@ -417,8 +258,8 @@
         "test/verify-claims.test.mjs",
         "test/version.test.mjs"
       ],
-      "runsCount": 78,
-      "runsMore": 75,
+      "runsCount": 81,
+      "runsMore": 78,
       "sends": [
         "uploads coverage to Codecov"
       ],
@@ -443,7 +284,7 @@
         {
           "boundary": "test",
           "depth": 0,
-          "files": 76
+          "files": 79
         },
         {
           "boundary": "src",
@@ -470,6 +311,7 @@
         "test/decompose.test.mjs",
         "test/deep-audit-proof.test.mjs",
         "test/dispatch.test.mjs",
+        "test/dossier-accessibility.test.mjs",
         "test/dossier-prompt.test.mjs",
         "test/entry-trials.test.mjs",
         "test/entry.test.mjs",
@@ -499,11 +341,13 @@
         "test/regression-specialist-quota.test.mjs",
         "test/regression-swarm-audit-cmd.test.mjs",
         "test/replan.test.mjs",
+        "test/review-ui-a11y.test.mjs",
         "test/route.test.mjs",
         "test/run-cmd.test.mjs",
         "test/run-trials.test.mjs",
         "test/run.test.mjs",
         "test/session.test.mjs",
+        "test/site-a11y.test.mjs",
         "test/specialist-budget-consult.test.mjs",
         "test/specialist-client.test.mjs",
         "test/specialist-cmd.test.mjs",
@@ -529,8 +373,8 @@
         "test/verify-claims.test.mjs",
         "test/version.test.mjs"
       ],
-      "runsCount": 76,
-      "runsMore": 73,
+      "runsCount": 79,
+      "runsMore": 76,
       "sends": [
         "publishes to npm on a release event"
       ],
@@ -614,7 +458,7 @@
         {
           "boundary": "src",
           "depth": 1,
-          "files": 65
+          "files": 66
         }
       ],
       "runs": [
@@ -710,16 +554,16 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-09T04:31:01.254Z",
+  "generatedAt": "2026-12-29T19:18:48.315Z",
   "limits": [
     "3 imports could not be resolved: `test/knowledge-integration.test.mjs` imports a path built at run time, 3 times.",
     "16 writes and 17 reads use paths built at run time and are not named here.",
     "3 writes go to places this repository does not track, so they are not listed as generated.",
-    "30 writes and 88 reads go to the directory the command is run in, not to this repository.",
-    "43 writes and 56 reads go to a path their caller passes, not to this repository.",
-    "23 writes and 25 reads go to the directory the command is run in or a path their caller passes, not to this repository.",
+    "43 writes and 76 reads go to a path their caller passes, not to this repository.",
+    "30 writes and 89 reads go to the directory the command is run in, not to this repository.",
+    "23 writes and 30 reads go to the directory the command is run in or a path their caller passes, not to this repository.",
     "8 writes and 1 read go to a temporary directory, not to this repository.",
-    "8 commands are built at run time and not followed, 2 of them in tests.",
+    "10 commands are built at run time and not followed, 2 of them in tests.",
     "Statistics confidence is low: fewer than 25 source files reach 10 revisions in the window."
   ],
   "mainDoor": ".github/workflows/ci.yml",
@@ -771,7 +615,7 @@
   ],
   "summary": null,
   "summaryFrom": null,
-  "testFiles": 81,
+  "testFiles": 84,
   "testedBy": {
     "bin": 14,
     "dossier": 0,
