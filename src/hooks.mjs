@@ -31,11 +31,12 @@ const SRC_DIR = dirname(fileURLToPath(import.meta.url));
 
 /**
  * Default PreToolUse matcher covers all non-read tools (write, exec, network, delegation, MCP)
- * while letting pure read-only tools (Read, Glob, Grep — allowed by every role profile) skip
- * per-call Node hook startup overhead. Pass `{ allTools: true }` to match every tool (`""`).
+ * plus Read/Glob/Grep so the PreToolUse guard can block access to the out-of-repo HMAC
+ * session-state key file (non-key read-only calls pass straight through).
+ * Pass `{ allTools: true }` to match every tool (`""`).
  */
 export const DEFAULT_PRE_TOOL_USE_MATCHER =
-  "Bash|Write|Edit|NotebookEdit|WebFetch|WebSearch|Agent|mcp__.*";
+  "Bash|Read|Glob|Grep|Write|Edit|NotebookEdit|WebFetch|WebSearch|Agent|mcp__.*";
 export const DEFAULT_ROLE_TOOLS = ["Read", "Glob", "Grep"];
 
 // ── Hook script generators ────────────────────────────────────────────────────
