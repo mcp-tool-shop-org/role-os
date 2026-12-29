@@ -14,7 +14,8 @@
     --line-2:#2c3542;
     --ink:#e6edf3;
     --ink-dim:#a9b4c0;
-    --ink-mut:#6e7a89;
+    --ink-mut:#8b98a8;
+    --border-ctrl:#697789;
     --accent:#58a6ff;
     --focus:#388bfd;
 
@@ -85,23 +86,24 @@
   .pill.left i{background:var(--ink-mut);}
   .progressbar{height:6px;border-radius:99px;background:#1a2029;overflow:hidden;position:relative;}
   .progressbar>div{height:100%;border-radius:99px;
-    background:linear-gradient(90deg,#2563c9,var(--accent));transition:width .25s ease;}
+    background:linear-gradient(90deg,#388bfd,var(--accent));transition:width .25s ease;}
 
   .topbar-actions{display:flex;align-items:center;gap:10px;flex-shrink:0;}
   .reviewer-field{display:flex;align-items:center;gap:7px;
-    background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
+    background:var(--panel);border:1px solid var(--border-ctrl);border-radius:var(--radius);
     padding:6px 10px;}
+  .reviewer-field:focus-within{border-color:var(--focus);box-shadow:0 0 0 2px rgba(56,139,253,.28);}
   .reviewer-field label{font-family:var(--mono);font-size:10px;letter-spacing:.12em;
     text-transform:uppercase;color:var(--ink-mut);}
   .reviewer-field input{
     background:transparent;border:none;color:var(--ink);font-family:var(--mono);
-    font-size:13px;width:104px;outline:none;}
+    font-size:13px;width:104px;}
   .reviewer-field input::placeholder{color:var(--ink-mut);}
 
   .btn{
     display:inline-flex;align-items:center;gap:7px;
     padding:8px 13px;border-radius:var(--radius);
-    border:1px solid var(--line-2);background:var(--panel-2);color:var(--ink);
+    border:1px solid var(--border-ctrl);background:var(--panel-2);color:var(--ink);
     font-size:13px;font-weight:500;cursor:pointer;white-space:nowrap;
     transition:border-color .15s,background .15s,transform .05s;
   }
@@ -157,7 +159,7 @@
   .card{border:1px solid var(--line);border-radius:12px;background:var(--panel);margin-bottom:18px;}
   .card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;
     padding:13px 18px;border-bottom:1px solid var(--line);}
-  .card-title{font-family:var(--mono);font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--ink-mut);}
+  .card-title{margin:0;font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--ink-mut);}
   .card-body{padding:18px;}
 
   /* spend */
@@ -180,6 +182,7 @@
   .stack .seg.cwrite{background:var(--seg-cwrite);}
   .stack .seg.cread{background:var(--seg-cread);}
   .stack .seg.input{background:var(--seg-input);}
+  .stack .seg.input .seg-in{color:#fff;}
 
   .stack-legend{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:14px;}
   .leg{border:1px solid var(--line);border-radius:8px;padding:9px 11px;background:var(--bg-2);}
@@ -242,7 +245,7 @@
   .verdicts{display:flex;gap:9px;flex-wrap:wrap;}
   .verdict{
     position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:2px;
-    padding:8px 14px;border-radius:9px;border:1.5px solid var(--line-2);
+    padding:8px 14px;border-radius:9px;border:1.5px solid var(--border-ctrl);
     background:var(--panel-2);color:var(--ink-dim);cursor:pointer;min-width:104px;
     transition:border-color .12s,background .12s,transform .05s,color .12s;
   }
@@ -265,13 +268,14 @@
   .verdict.chosen{box-shadow:0 0 0 3px rgba(88,166,255,.16);}
 
   .note-field{flex:1;min-width:200px;display:flex;align-items:center;gap:9px;
-    background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:0 12px;height:54px;}
+    background:var(--panel);border:1px solid var(--border-ctrl);border-radius:9px;padding:0 12px;height:54px;}
+  .note-field:focus-within{border-color:var(--focus);box-shadow:0 0 0 2px rgba(56,139,253,.28);}
   .note-field .nk{font-family:var(--mono);font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-mut);}
-  .note-field input{flex:1;background:transparent;border:none;color:var(--ink);font-size:13.5px;outline:none;height:100%;}
+  .note-field input{flex:1;min-width:0;background:transparent;border:none;color:var(--ink);font-size:13.5px;height:100%;}
   .note-field input::placeholder{color:var(--ink-mut);}
   .nav-btns{display:flex;gap:8px;}
   .icon-btn{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
-    width:54px;height:54px;border-radius:9px;border:1px solid var(--line-2);background:var(--panel-2);
+    width:54px;height:54px;border-radius:9px;border:1px solid var(--border-ctrl);background:var(--panel-2);
     color:var(--ink-dim);cursor:pointer;font-family:var(--mono);font-size:10px;}
   .icon-btn:hover{border-color:#3c4858;color:var(--ink);}
   .icon-btn .ar{font-size:16px;line-height:1;}
@@ -282,7 +286,11 @@
     background:var(--panel);border:1px solid var(--line-2);border-radius:12px;padding:14px;
     box-shadow:0 18px 50px rgba(0,0,0,.5);display:none;}
   .legend.show{display:block;}
-  .legend h3{margin:0 0 11px;font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-mut);}
+  .legend-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:11px;}
+  .legend h3{margin:0;font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-mut);}
+  .legend-pref{display:flex;align-items:center;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line);
+    font-size:12px;color:var(--ink-dim);cursor:pointer;}
+  .legend-pref input{accent-color:var(--accent);width:15px;height:15px;}
   .legend-row{display:flex;align-items:center;gap:10px;padding:5px 0;font-size:12.5px;color:var(--ink-dim);}
   .legend-row .keys{display:flex;gap:4px;margin-left:auto;}
   kbd{font-family:var(--mono);font-size:11px;background:var(--panel-2);border:1px solid var(--line-2);
@@ -317,10 +325,10 @@
   .sum-stat .l{font-family:var(--mono);font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-mut);margin-top:7px;}
   .sum-stat.confirmed .n{color:var(--success);}
   .sum-stat.overridden .n{color:var(--starved);}
-  .dist h4{margin:0 0 12px;font-family:var(--mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-mut);}
+  .dist h3{margin:0 0 12px;font-family:var(--mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-mut);}
   .dist-row{display:flex;align-items:center;gap:12px;margin-bottom:9px;}
   .dist-row .dl{font-family:var(--mono);font-size:12px;width:88px;text-transform:uppercase;letter-spacing:.04em;}
-  .dist-row .db{flex:1;height:20px;background:#0c1016;border-radius:5px;overflow:hidden;}
+  .dist-row .db{display:block;flex:1;height:20px;background:#0c1016;border-radius:5px;overflow:hidden;}
   .dist-row .db>div{height:100%;border-radius:5px;transition:width .3s;}
   .dist-row .dn{font-family:var(--mono);font-size:13px;color:var(--ink);width:34px;text-align:right;font-weight:600;}
   .modal-foot{display:flex;gap:10px;justify-content:flex-end;padding:16px 22px;border-top:1px solid var(--line);}
@@ -344,9 +352,23 @@
     .progress-pills{display:none;}
   }
   @media (max-width:760px){
+    header.topbar{flex-wrap:wrap;gap:10px 12px;padding:10px 12px;}
+    .progress-wrap{min-width:0;max-width:none;width:100%;}
+    .topbar-actions{flex-wrap:wrap;width:100%;gap:8px;}
+    .reviewer-field{flex:1 1 160px;min-width:0;}
+    .reviewer-field input{width:100%;min-width:0;}
     .stack-legend{grid-template-columns:repeat(2,1fr);}
     .facts{grid-template-columns:repeat(2,1fr);}
-    .reviewer-field{display:none;}
+    main{padding:16px 12px 190px;}
+    .verdict-dock{padding:10px 12px 12px;}
+    .note-field{min-width:0;width:100%;}
+    .legend{left:12px;right:12px;width:auto;}
+  }
+  @media (max-width:420px){
+    .stack-legend{grid-template-columns:1fr;}
+    .facts{grid-template-columns:1fr;}
+    .btn{padding:7px 10px;font-size:12px;}
+    .verdict{min-width:0;flex:1 1 calc(50% - 5px);}
   }
 </style>
 </head>
@@ -358,7 +380,7 @@
       <h1>Dispatch&nbsp;Review <span>/ spend outcomes</span></h1>
     </div>
 
-    <div class="progress-wrap" aria-live="polite">
+    <div class="progress-wrap">
       <div class="progress-top">
         <span class="progress-count"><b id="prog-done">0</b> / <span id="prog-total">0</span></span>
         <div class="progress-pills">
@@ -383,7 +405,7 @@
     </div>
   </header>
 
-  <main id="record-view" aria-live="polite">
+  <main id="record-view">
     <!-- record renders here -->
   </main>
 </div>
@@ -393,8 +415,8 @@
   <div class="verdict-inner">
     <div class="verdicts" id="verdicts" role="group" aria-label="Choose outcome verdict"></div>
     <div class="note-field">
-      <span class="nk">Note</span>
-      <input id="note-input" type="text" placeholder="optional one-line note (N)" autocomplete="off" aria-label="Optional note">
+      <label class="nk" for="note-input">Note</label>
+      <input id="note-input" type="text" placeholder="optional one-line note (N)" autocomplete="off">
     </div>
     <div class="nav-btns">
       <button class="icon-btn" id="btn-prev" type="button" aria-label="Previous record (Left arrow)"><span class="ar">←</span>prev</button>
@@ -404,9 +426,12 @@
 </div>
 
 <!-- keyboard legend -->
-<button class="btn legend-toggle" id="legend-toggle" type="button" style="display:none;">⌨ Keys</button>
-<div class="legend" id="legend" role="dialog" aria-label="Keyboard shortcuts">
-  <h3>Keyboard</h3>
+<button class="btn legend-toggle" id="legend-toggle" type="button" aria-expanded="false" aria-controls="legend" style="display:none;">⌨ Keys</button>
+<div class="legend" id="legend" role="dialog" aria-modal="false" aria-label="Keyboard shortcuts">
+  <div class="legend-head">
+    <h3>Keyboard</h3>
+    <button class="btn" id="legend-close" type="button" aria-label="Close keyboard shortcuts" style="padding:2px 8px;font-size:11px;">Close</button>
+  </div>
   <div class="legend-row"><span>Confirm harvester guess</span><span class="keys"><kbd>Enter</kbd><kbd>C</kbd></span></div>
   <div class="legend-row"><span style="color:var(--success)">success</span><span class="keys"><kbd>1</kbd></span></div>
   <div class="legend-row"><span style="color:var(--starved)">starved</span><span class="keys"><kbd>2</kbd></span></div>
@@ -416,19 +441,23 @@
   <div class="legend-row"><span>Focus note</span><span class="keys"><kbd>N</kbd></span></div>
   <div class="legend-row"><span>Skip (no verdict)</span><span class="keys"><kbd>→</kbd></span></div>
   <div class="legend-row"><span>Previous record</span><span class="keys"><kbd>←</kbd></span></div>
+  <label class="legend-pref" for="chk-shortcuts">
+    <input id="chk-shortcuts" type="checkbox" checked>
+    <span>Single-key shortcuts (1–5, C, N, ?)</span>
+  </label>
 </div>
 
 <!-- empty / load overlay -->
-<div class="overlay" id="empty-overlay">
+<div class="overlay" id="empty-overlay" role="dialog" aria-modal="true" aria-labelledby="empty-title">
   <div class="empty-card">
-    <div class="glyph">// Dispatch Review</div>
-    <h2>Load a queue to begin</h2>
+    <div class="glyph" aria-hidden="true">// Dispatch Review</div>
+    <h2 id="empty-title">Load a queue to begin</h2>
     <p>Confirm or override the harvester's outcome guess for each AI dispatch — one keystroke per record. Files are read locally and never uploaded or modified.</p>
     <div class="empty-actions">
       <button class="btn primary" id="btn-load-2" type="button">Load .jsonl queue</button>
       <button class="btn" id="btn-demo" type="button">Try 2 demo records</button>
     </div>
-    <div class="skip-note" id="empty-skip-note"></div>
+    <div class="skip-note" id="empty-skip-note" role="alert"></div>
     <div class="empty-meta">
       <div>Outcomes: <b>success</b> · <b>starved</b> · <b>wasteful</b> · <b>failed</b> · <b>unknown</b></div>
       <div>Progress is saved in this browser, keyed by <b>dispatch_id</b> — reload to resume.</div>
@@ -439,9 +468,9 @@
 
 <!-- summary modal -->
 <div class="overlay" id="summary-overlay" hidden>
-  <div class="modal" role="dialog" aria-label="Review summary" aria-modal="true">
+  <div class="modal" role="dialog" aria-labelledby="summary-title" aria-modal="true">
     <div class="modal-head">
-      <h2>Review summary</h2>
+      <h2 id="summary-title">Review summary</h2>
       <button class="btn" id="btn-summary-close" type="button">Close</button>
     </div>
     <div class="modal-body" id="summary-body"></div>
@@ -452,7 +481,7 @@
 </div>
 
 <input type="file" id="file-input" accept=".jsonl,.json,application/json,text/plain" hidden>
-<div class="toast" id="toast" role="status"></div>
+<div class="toast" id="toast"></div>
 <div class="visually-hidden" id="aria-live" aria-live="assertive"></div>
 
 <script>
@@ -481,12 +510,15 @@
 
   const LS_VERDICTS = "review-ui:verdicts:v1";
   const LS_REVIEWER = "review-ui:reviewer:v1";
+  const LS_SHORTCUTS = "review-ui:shortcuts:v1";
 
   /* ---------------- state ---------------- */
   let queue = [];
   let idx = 0;
   let verdicts = loadVerdicts();   // { dispatch_id: {human_outcome, note, reviewed_at, confirmed, harvester_outcome} }
   let reviewer = "";
+  let shortcutsEnabled = loadShortcuts();
+  let lastFocusedBeforeSummary = null;
 
   /* ---------------- helpers ---------------- */
   const $ = (s,r=document)=>r.querySelector(s);
@@ -508,6 +540,47 @@
   }
   function saveVerdicts(){
     try{ localStorage.setItem(LS_VERDICTS, JSON.stringify(verdicts)); }catch(e){}
+  }
+  function loadShortcuts(){
+    try{
+      const v = localStorage.getItem(LS_SHORTCUTS);
+      if(v === "0" || v === "false") return false;
+      return true;
+    }catch(e){ return true; }
+  }
+  function saveShortcuts(){
+    try{ localStorage.setItem(LS_SHORTCUTS, shortcutsEnabled ? "1" : "0"); }catch(e){}
+  }
+  function setBackgroundInert(flag){
+    const app = $(".app");
+    const dock = $("#verdict-dock");
+    const ltoggle = $("#legend-toggle");
+    const legend = $("#legend");
+    [app, dock, ltoggle, legend].forEach(el=>{
+      if(!el) return;
+      if(flag) el.setAttribute("inert","");
+      else el.removeAttribute("inert");
+    });
+  }
+  function focusableIn(container){
+    return Array.from(container.querySelectorAll('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'))
+      .filter(el => !el.hasAttribute("hidden") && el.offsetParent !== null);
+  }
+  function trapTabKey(e, container){
+    if(e.key !== "Tab") return;
+    const list = focusableIn(container);
+    if(!list.length) return;
+    const first = list[0];
+    const last = list[list.length - 1];
+    if(e.shiftKey){
+      if(document.activeElement === first || !container.contains(document.activeElement)){
+        e.preventDefault();
+        last.focus();
+      }
+    } else if(document.activeElement === last || !container.contains(document.activeElement)){
+      e.preventDefault();
+      first.focus();
+    }
   }
 
   /* ---------------- toast ---------------- */
@@ -542,10 +615,13 @@
     }
     queue = records;
     $("#empty-overlay").setAttribute("hidden","");
+    setBackgroundInert(false);
     $("#verdict-dock").style.display="";
     $("#legend-toggle").style.display="";
     idx = firstUnreviewedIndex();
     render();
+    const target = $("#verdicts .verdict") || $("#record-view h2") || $("#done-export");
+    if(target && target.focus) target.focus();
     let msg = label+" — "+records.length+" record"+(records.length===1?"":"s");
     if(skipped) msg += " · "+skipped+" malformed skipped";
     const already = reviewedInQueueCount();
@@ -704,7 +780,7 @@
 
       // spend
       '<section class="card" aria-label="Spend breakdown">'+
-        '<div class="card-head"><span class="card-title">Cost-weighted spend · where it went</span>'+
+        '<div class="card-head"><h2 class="card-title" tabindex="-1">Cost-weighted spend · where it went</h2>'+
           '<span class="card-title" style="color:var(--ink-dim)">output×5 · cache_write×1.25 · cache_read×0.1 · input×1</span></div>'+
         '<div class="card-body">'+
           '<div class="spend-head">'+
@@ -727,7 +803,7 @@
 
       // facts
       '<section class="card" aria-label="Facts">'+
-        '<div class="card-head"><span class="card-title">Facts</span></div>'+
+        '<div class="card-head"><h2 class="card-title">Facts</h2></div>'+
         '<div class="card-body">'+
           '<div class="facts">'+factsHTML+'</div>'+
           extRow+
@@ -736,7 +812,7 @@
 
       // task text
       '<details class="task"'+(taskText.length<=320?' open':'')+'>'+
-        '<summary><span class="task-caret">▶</span><span class="card-title">task_text</span>'+
+        '<summary><span class="task-caret" aria-hidden="true">▶</span><h2 class="card-title" style="display:inline">task_text</h2>'+
           '<span class="task-role">'+roleTag+skillTag+'</span>'+
           '<span class="task-meta">'+(taskLen!==null?taskLen+' chars':taskText.length+' chars')+'</span></summary>'+
         '<div class="task-preview">'+(taskText?esc(taskText):'<span style="color:var(--ink-mut)">— no task_text —</span>')+'</div>'+
@@ -779,8 +855,8 @@
   function buildDock(){
     const wrap=$("#verdicts");
     wrap.innerHTML = OUTCOMES.map(o=>
-      '<button class="verdict" type="button" data-oc="'+o+'" data-outcome="'+o+'" aria-label="Mark outcome '+o+' ('+(OUTCOMES.indexOf(o)+1)+')">'+
-        '<span class="v-key">'+(OUTCOMES.indexOf(o)+1)+'</span>'+
+      '<button class="verdict" type="button" data-oc="'+o+'" data-outcome="'+o+'" aria-pressed="false" aria-label="Mark outcome '+o+' ('+(OUTCOMES.indexOf(o)+1)+')">'+
+        '<span class="v-key" aria-hidden="true">'+(OUTCOMES.indexOf(o)+1)+'</span>'+
         '<span class="v-name">'+o+'</span>'+
         '<span class="v-desc">'+OUTCOME_DESC[o]+'</span>'+
       '</button>'
@@ -796,8 +872,16 @@
     const existing = verdicts[r.dispatch_id];
     $("#verdicts").querySelectorAll(".verdict").forEach(b=>{
       const o=b.dataset.outcome;
-      b.classList.toggle("guess", o===harv);
-      b.classList.toggle("chosen", !!existing && existing.human_outcome===o);
+      const isGuess = o===harv;
+      const isChosen = !!existing && existing.human_outcome===o;
+      b.classList.toggle("guess", isGuess);
+      b.classList.toggle("chosen", isChosen);
+      b.setAttribute("aria-pressed", isChosen ? "true" : "false");
+      b.setAttribute("aria-label",
+        "Mark outcome "+o+" ("+(OUTCOMES.indexOf(o)+1)+")"+
+        (isGuess ? " — harvester guess" : "")+
+        (isChosen ? " — selected" : "")
+      );
     });
     const ni=$("#note-input");
     ni.value = existing && existing.note ? existing.note : "";
@@ -892,7 +976,7 @@
     for(const o of OUTCOMES){
       const n=dist[o]; const pct=rows.length?Math.round(n/rows.length*100):0;
       distHTML+='<div class="dist-row"><span class="dl" style="color:'+colors[o]+'">'+o+'</span>'+
-        '<span class="db"><div style="width:'+(n/maxd*100)+'%;background:'+colors[o]+'"></div></span>'+
+        '<div class="db"><div style="width:'+(n/maxd*100)+'%;background:'+colors[o]+'"></div></div>'+
         '<span class="dn">'+n+'</span></div>';
     }
 
@@ -903,10 +987,20 @@
         '<div class="sum-stat overridden"><div class="n">'+c.overridden+'</div><div class="l">overridden</div></div>'+
         '<div class="sum-stat"><div class="n">'+c.left+'</div><div class="l">remaining</div></div>'+
       '</div>'+
-      '<div class="dist"><h4>human_outcome distribution</h4>'+(rows.length?distHTML:'<div style="color:var(--ink-mut);font-family:var(--mono);font-size:12px">No records reviewed yet.</div>')+'</div>';
+      '<div class="dist"><h3>human_outcome distribution</h3>'+(rows.length?distHTML:'<div style="color:var(--ink-mut);font-family:var(--mono);font-size:12px">No records reviewed yet.</div>')+'</div>';
+    lastFocusedBeforeSummary = document.activeElement;
+    closeLegend(false);
     $("#summary-overlay").removeAttribute("hidden");
+    setBackgroundInert(true);
+    $("#btn-summary-close").focus();
   }
-  function closeSummary(){ $("#summary-overlay").setAttribute("hidden",""); }
+  function closeSummary(){
+    $("#summary-overlay").setAttribute("hidden","");
+    setBackgroundInert(false);
+    const restore = lastFocusedBeforeSummary && lastFocusedBeforeSummary.isConnected ? lastFocusedBeforeSummary : $("#btn-summary");
+    lastFocusedBeforeSummary = null;
+    if(restore && restore.focus) restore.focus();
+  }
 
   /* ---------------- file input ---------------- */
   function pickFile(){ $("#file-input").click(); }
@@ -925,33 +1019,77 @@
 
   /* ---------------- keyboard ---------------- */
   document.addEventListener("keydown",e=>{
-    // summary open: esc closes
+    // Preserve native modifier shortcuts (Ctrl+C, Cmd+C, Alt+..., etc.)
+    if(e.ctrlKey || e.metaKey || e.altKey) return;
+    // summary open: esc closes, trap focus
     if(!$("#summary-overlay").hasAttribute("hidden")){
-      if(e.key==="Escape"){ closeSummary(); }
+      if(e.key==="Escape"){ e.preventDefault(); closeSummary(); return; }
+      trapTabKey(e, $("#summary-overlay"));
       return;
     }
-    if(!$("#empty-overlay").hasAttribute("hidden")) return; // not loaded yet
+    // empty overlay open: trap focus
+    if(!$("#empty-overlay").hasAttribute("hidden")){
+      trapTabKey(e, $("#empty-overlay"));
+      return;
+    }
+    // legend open: esc closes and returns focus
+    if(e.key==="Escape" && $("#legend").classList.contains("show")){
+      e.preventDefault();
+      closeLegend(true);
+      return;
+    }
     const tag=(e.target.tagName||"").toUpperCase();
-    const typing = tag==="INPUT" || tag==="TEXTAREA";
+    const typing = tag==="INPUT" || tag==="TEXTAREA" || (e.target && e.target.isContentEditable);
     if(typing){
       if(e.key==="Escape" || (e.key==="Enter" && e.target.id==="note-input")){ e.target.blur(); }
       return;
     }
+    if(e.key==="ArrowRight"){ e.preventDefault(); skip(); return; }
+    if(e.key==="ArrowLeft"){ e.preventDefault(); prev(); return; }
+    if(e.key==="Enter"){
+      const interactive = e.target && e.target.closest && e.target.closest("button, a, summary, select");
+      if(interactive) return;
+      e.preventDefault();
+      confirmGuess();
+      return;
+    }
+    if(!shortcutsEnabled) return;
     switch(e.key){
-      case "Enter": case "c": case "C": e.preventDefault(); confirmGuess(); break;
+      case "c": case "C": e.preventDefault(); confirmGuess(); break;
       case "1": setVerdict("success"); break;
       case "2": setVerdict("starved"); break;
       case "3": setVerdict("wasteful"); break;
       case "4": setVerdict("failed"); break;
       case "5": setVerdict("unknown"); break;
       case "n": case "N": e.preventDefault(); $("#note-input").focus(); break;
-      case "ArrowRight": e.preventDefault(); skip(); break;
-      case "ArrowLeft": e.preventDefault(); prev(); break;
       case "?": toggleLegend(); break;
     }
   });
 
-  function toggleLegend(){ $("#legend").classList.toggle("show"); }
+  function syncShortcutsUI(){
+    const chk = $("#chk-shortcuts");
+    const tgl = $("#legend-toggle");
+    if(chk) chk.checked = shortcutsEnabled;
+    if(tgl){
+      tgl.dataset.shortcuts = shortcutsEnabled ? "on" : "off";
+      tgl.setAttribute("aria-label", "Keyboard shortcuts (single-key shortcuts " + (shortcutsEnabled ? "enabled" : "disabled") + ")");
+      tgl.textContent = shortcutsEnabled ? "⌨ Keys" : "⌨ Keys (off)";
+    }
+  }
+  function closeLegend(restoreFocus){
+    const lg = $("#legend");
+    const tgl = $("#legend-toggle");
+    lg.classList.remove("show");
+    tgl.setAttribute("aria-expanded","false");
+    if(restoreFocus && tgl && tgl.focus) tgl.focus();
+  }
+  function toggleLegend(){
+    const lg = $("#legend");
+    const tgl = $("#legend-toggle");
+    const open = lg.classList.toggle("show");
+    tgl.setAttribute("aria-expanded", open ? "true" : "false");
+    if(open){ $("#legend-close").focus(); }
+  }
 
   /* ---------------- reviewer name ---------------- */
   const revInput=$("#reviewer");
@@ -972,8 +1110,18 @@
   $("#btn-summary-export").onclick=exportResolved;
   $("#summary-overlay").addEventListener("click",e=>{ if(e.target.id==="summary-overlay") closeSummary(); });
   $("#legend-toggle").onclick=toggleLegend;
+  $("#legend-close").onclick=()=>closeLegend(true);
+  $("#chk-shortcuts").addEventListener("change",e=>{
+    shortcutsEnabled = !!e.target.checked;
+    saveShortcuts();
+    syncShortcutsUI();
+    announce("Single-key shortcuts " + (shortcutsEnabled ? "enabled" : "disabled"));
+  });
 
   buildDock();
+  syncShortcutsUI();
+  setBackgroundInert(true);
+  $("#btn-load-2").focus();
 
   /* boot: if there were prior verdicts, hint at resume but still require load */
   const priorCount = Object.keys(verdicts).length;
