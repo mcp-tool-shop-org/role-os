@@ -1,30 +1,32 @@
 # role-os: how it works
 
-Mapped at 2026-12-09 from commit a6c6012 by Atlas 1.28.0.
+Mapped at 2026-12-29 from commit b41c45e by Atlas 1.28.0.
 
 ## What this is
 
-15 parts, mostly JavaScript (171 files), Python (30), Astro (2), CSS (2), HTML (2) and TypeScript (2). Work enters through 5 doors; the busiest is CI, which reaches 4 parts. It publishes to npm. It deploys a site to GitHub Pages. People run roleos.
+15 parts, mostly JavaScript (174 files), Python (30), Astro (2), CSS (2), HTML (2) and TypeScript (2). Work enters through 5 doors; the busiest is CI, which reaches 4 parts. It publishes to npm. It deploys a site to GitHub Pages. People run roleos.
 
-## What changed since 2026-12-05 (f1b71fc)
+## What changed since 2026-12-09 (a6c6012)
 
-- CI now also runs test/artifacts-cmd.test.mjs, test/artifacts.test.mjs, test/audit-cmd.test.mjs and 73 more.
-- CI no longer runs test/.
-- Release now also runs test/artifacts-cmd.test.mjs, test/artifacts.test.mjs, test/audit-cmd.test.mjs and 73 more.
-- And 2 more changes to doors.
-- 4 files added and 25 changed content, across 4 parts.
+- CI now also runs test/dossier-accessibility.test.mjs, test/review-ui-a11y.test.mjs and test/site-a11y.test.mjs.
+- Release now also runs test/dossier-accessibility.test.mjs, test/review-ui-a11y.test.mjs and test/site-a11y.test.mjs.
+- .claude/hooks/pre-tool-use.mjs is now read by test/regression-capability-hook.test.mjs.
+- .github/dependabot.yml is now read by test/site-a11y.test.mjs.
+- .github/workflows/ci.yml is now read by test/site-a11y.test.mjs.
+- And 7 more new writers and readers of places.
+- 3 files added and 37 changed content, across 8 parts.
 
 ## What comes in
 
-1. **CI.** On a pull request; on a push touching 14 paths; or by hand. Runs bin/roleos.mjs, tools/token-budget-dataset/test_harvester.py, test/artifacts-cmd.test.mjs and 75 more.
-2. **Release.** When a release is published; or by hand. Runs test/artifacts-cmd.test.mjs, test/artifacts.test.mjs, test/audit-cmd.test.mjs and 73 more.
+1. **CI.** On a pull request; on a push touching 14 paths; or by hand. Runs bin/roleos.mjs, tools/token-budget-dataset/test_harvester.py, test/artifacts-cmd.test.mjs and 78 more.
+2. **Release.** When a release is published; or by hand. Runs test/artifacts-cmd.test.mjs, test/artifacts.test.mjs, test/audit-cmd.test.mjs and 76 more.
 3. **Deploy site to GitHub Pages.** On a push to main touching 2 paths; or by hand. Runs site/astro.config.mjs and site/src/.
 4. **OpenSSF Scorecard.** On a `branch_protection_rule` event; on a schedule (`47 17 * * 3`), Wednesday at 17:47 UTC; or by hand. Runs no file this map can see.
 5. **roleos** (a command people run). Runs bin/roleos.mjs.
 
 ## What happens through CI
 
-1. The workflow runs bin/roleos.mjs in bin, 76 files in test, and tools/token-budget-dataset/test_harvester.py in tools.
+1. The workflow runs bin/roleos.mjs in bin, 79 files in test, and tools/token-budget-dataset/test_harvester.py in tools.
 2. That reaches src (75 files).
 3. It writes to .claude/calibration, which is not tracked.
 4. It uploads coverage to Codecov.
@@ -35,7 +37,7 @@ CI writes only to .claude/calibration, which is not tracked.
 
 ## The other doors
 
-**Release** runs test/artifacts-cmd.test.mjs, test/artifacts.test.mjs, test/audit-cmd.test.mjs and 73 more, reaches src, writes to .claude/calibration, which is not tracked, and publishes to npm on a release event.
+**Release** runs test/artifacts-cmd.test.mjs, test/artifacts.test.mjs, test/audit-cmd.test.mjs and 76 more, reaches src, writes to .claude/calibration, which is not tracked, and publishes to npm on a release event.
 
 **Deploy site to GitHub Pages** runs site/astro.config.mjs and site/src/, and deploys the site.
 
@@ -53,12 +55,9 @@ CI writes only to .claude/calibration, which is not tracked.
 
 ## What tends to change together
 
-- **src/specialist/training-programs.mjs** and **test/specialist-training-programs.test.mjs** changed together in 5 of 6 commits, and the test part imports the src part.
-- **src/specialist/record.mjs** and **test/specialist-record.test.mjs** changed together in 5 of 10 commits, and the test part imports the src part.
+No two source files changed together often enough to name.
 
-Confidence is low: fewer than 25 source files reach 10 revisions in the window.
-
-Window: 180 days; a pair counts from 3 shared commits, since 2 source files reach 10 revisions; the floor rises to 10 when 25 do.
+Window: 180 days; a pair counts from 3 shared commits, since 0 source files reach 10 revisions; the floor rises to 10 when 25 do.
 
 ## What no test touches
 
@@ -106,11 +105,11 @@ Beside the path, src/swarm-cmd.mjs also calls src/swarm/domain-detect.mjs, src/a
 - 3 imports could not be resolved: `test/knowledge-integration.test.mjs` imports a path built at run time, 3 times.
 - 16 writes and 17 reads use paths built at run time and are not named here.
 - 3 writes go to places this repository does not track, so they are not listed as generated.
-- 30 writes and 88 reads go to the directory the command is run in, not to this repository.
-- 43 writes and 56 reads go to a path their caller passes, not to this repository.
-- 23 writes and 25 reads go to the directory the command is run in or a path their caller passes, not to this repository.
+- 43 writes and 76 reads go to a path their caller passes, not to this repository.
+- 30 writes and 89 reads go to the directory the command is run in, not to this repository.
+- 23 writes and 30 reads go to the directory the command is run in or a path their caller passes, not to this repository.
 - 8 writes and 1 read go to a temporary directory, not to this repository.
-- 8 commands are built at run time and not followed, 2 of them in tests.
+- 10 commands are built at run time and not followed, 2 of them in tests.
 - Statistics confidence is low: fewer than 25 source files reach 10 revisions in the window.
 
 Regenerate with `npx --yes @dogfood-lab/atlas map`.

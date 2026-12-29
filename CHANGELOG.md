@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## [2.12.3] - 2026-12-29
+
+### Security
+- Enforced full-match multi-command capability gates, `.claude/role-os/capabilities.json` write protection, strict object/`Object.hasOwn`/expiry validation, and fail-closed `TOOL_PROFILES` role-envelope enforcement (`checkRoleEnvelope`) across the library, generated `PreToolUse` hook, and `.claude/hooks/pre-tool-use.mjs` (#41)
+- Added root and `site/` audit gates in CI and weekly grouped Dependabot configuration, clearing all dependency audit findings (`0` root / `0` site vulnerabilities) (#36)
+
+### Performance
+- Narrowed the default `PreToolUse` hook matcher (`"Bash|Write|Edit|NotebookEdit"`, `{ allTools: true }` opt-in), added `(path, mtimeMs, size)` JSON caching, and added bounded async concurrency for `consultBudgetForManifest`, `runOffloadPanelAsync`, and `runBuildGateAsync` (#41)
+- Added `loadWorkspaceSnapshot()` + lightweight roster mode (`210x` speedup over baseline with byte-identical parity), async background shadow probes, UTF-8-safe reverse-tail `readEventsTail()` for `checkHalt()`, and cached `runId` dedup in `recordOutcome()` (#41)
+
+### Accessibility & Site
+- Remediated WCAG 2.2 AA accessibility across the token-budget Review UI, Crew Dossier (`PALETTE_LIGHT`, landmarks, skip link, focus restoration, ARIA states), and Starlight site (`@mcptoolshop/site-theme` `^2.4.1`, scoped dark/light contrast tokens, Expressive Code 3:1 copy borders) (#36)
+
 ## [2.12.2] - 2026-12-08
 
 ### Security & Supply-Chain Hardening
