@@ -41,6 +41,13 @@ const PALETTE = {
   'deep-audit': '#6f8fd0', brainstorm: '#c08bf0', swarm: '#ff9d4d',
 };
 
+// WCAG 2.2 AA light-theme crew colors (>=4.5:1 text on #fcfcfd/#f8fbff/#e6ecf3, >=3:1 pips)
+const PALETTE_LIGHT = {
+  core: '#46586e', engineering: '#0b6594', design: '#9c258c', marketing: '#ad3519',
+  product: '#0b6f63', research: '#8a5200', growth: '#076b45', treatment: '#745908',
+  'deep-audit': '#36508c', brainstorm: '#6d39a3', swarm: '#9e4600',
+};
+
 // The exact Operating Posture text dispatch injects per role — the gallery renders this
 // verbatim (honesty contract: what you read is what the model gets). Requires
 // build-runtime.mjs to have run first (renderDossierBlock reads src/role-dossiers.json).
@@ -56,7 +63,8 @@ const out =
   `window.DOSSIERS = ${JSON.stringify(DOSSIERS, null, 2)};\n` +
   `window.INJECTED = ${JSON.stringify(INJECTED, null, 2)};\n` +
   `window.HOUSE = ${JSON.stringify(HOUSE, null, 2)};\n` +
-  `window.PALETTE = ${JSON.stringify(PALETTE, null, 2)};\n`;
+  `window.PALETTE = ${JSON.stringify(PALETTE, null, 2)};\n` +
+  `window.PALETTE_LIGHT = ${JSON.stringify(PALETTE_LIGHT, null, 2)};\n`;
 writeFileSync(join(HERE, 'data.js'), out);
 
 const withPortrait = Object.values(ROSTER).filter((r) => r.portrait).length;
