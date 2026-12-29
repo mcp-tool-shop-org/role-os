@@ -17,8 +17,8 @@
  *      has a valid, unexpired grant. Unexpected runtime errors while enabled ALSO fail closed.
  */
 
-import { existsSync, readFileSync } from "node:fs";
-import { join, posix, resolve } from "node:path";
+import { existsSync, lstatSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
+import { dirname, join, posix, resolve } from "node:path";
 
 export const CAPABILITIES_FILE = ".claude/role-os/capabilities.json";
 
@@ -73,9 +73,92 @@ function stripQuotes(s) {
   return t;
 }
 
+const MAX_SYMLINK_HOPS = 16;
+
+/**
+ * Resolve `targetPath` relative to `baseDir` to its canonical real path, resolving
+ * the deepest existing ancestor via `realpathSync` and chasing dangling symlinks
+ * via `lstatSync` + `readlinkSync` so symlink escapes are caught even when the
+ * target leaf does not exist yet.
+ *
+ * @returns {{ path: string | null, loop?: boolean }}
+ */
+function resolveCanonicalPath(targetPath, baseDir, depth = 0) {
+  if (typeof targetPath !== "string" || !targetPath || targetPath.includes("\0")) {
+    return { path: null };
+  }
+  const absolute = resolve(baseDir, targetPath);
+  const tail = [];
+  let current = absolute;
+
+  while (true) {
+    let st;
+    try {
+      st = lstatSync(current);
+    } catch (err) {
+      const code = err && err.code;
+      if (code === "ELOOP") {
+        return { path: null, loop: true };
+      }
+      if (code === "ENOENT") {
+        const parent = dirname(current);
+        if (parent === current) {
+          return { path: tail.length > 0 ? resolve(current, ...tail) : current };
+        }
+        tail.unshift(current.slice(parent.length).replace(/^[/\\]+/, ""));
+        current = parent;
+        continue;
+      }
+      return { path: tail.length > 0 ? resolve(current, ...tail) : current };
+    }
+
+    if (st.isSymbolicLink()) {
+      try {
+        const real = realpathSync(current);
+        return { path: tail.length > 0 ? resolve(real, ...tail) : real };
+      } catch (err) {
+        if (err && err.code === "ELOOP") {
+          return { path: null, loop: true };
+        }
+        if (depth >= MAX_SYMLINK_HOPS) {
+          return { path: null, loop: true };
+        }
+        try {
+          const linkTarget = readlinkSync(current);
+          const linkDir = dirname(current);
+          const chased = resolveCanonicalPath(linkTarget, linkDir, depth + 1);
+          if (!chased.path) return chased;
+          return { path: tail.length > 0 ? resolve(chased.path, ...tail) : chased.path };
+        } catch (readErr) {
+          if (readErr && readErr.code === "ELOOP") {
+            return { path: null, loop: true };
+          }
+          return { path: tail.length > 0 ? resolve(current, ...tail) : current };
+        }
+      }
+    }
+
+    try {
+      const real = realpathSync(current);
+      return { path: tail.length > 0 ? resolve(real, ...tail) : real };
+    } catch {
+      return { path: tail.length > 0 ? resolve(current, ...tail) : current };
+    }
+  }
+}
+
+function controlPathCandidates(cwd, rel) {
+  const lexical = resolve(cwd, rel);
+  const canon = resolveCanonicalPath(rel, cwd).path;
+  if (canon && !samePath(canon, lexical)) {
+    return [lexical, canon];
+  }
+  return [lexical];
+}
+
 /**
  * Determine whether `rawPath` targets `.claude/role-os/capabilities.json`, handling relative,
- * `./`, `../`, Windows backslash, and normalized paths.
+ * `./`, `../`, Windows backslash, normalized, and symlinked paths.
  */
 export function targetsCapabilitiesManifest(rawPath, cwd, baseDir = null) {
   if (typeof rawPath !== "string" || !rawPath.trim()) return false;
@@ -88,8 +171,18 @@ export function targetsCapabilitiesManifest(rawPath, cwd, baseDir = null) {
   const effectiveBase = baseDir || cwd;
   if (cwd && effectiveBase) {
     const resolvedTarget = resolve(effectiveBase, trimmed);
-    const resolvedManifest = resolve(cwd, CAPABILITIES_FILE);
-    if (samePath(resolvedTarget, resolvedManifest)) return true;
+    const manifestPaths = controlPathCandidates(cwd, CAPABILITIES_FILE);
+    if (manifestPaths.some((mp) => samePath(resolvedTarget, mp))) return true;
+
+    const canonical = resolveCanonicalPath(trimmed, effectiveBase);
+    if (canonical.loop) return true;
+    if (canonical.path) {
+      if (manifestPaths.some((mp) => samePath(canonical.path, mp))) return true;
+      const canonPosix = normPosix(canonical.path).toLowerCase();
+      if (canonPosix === CAPABILITIES_FILE || canonPosix.endsWith("/" + CAPABILITIES_FILE)) {
+        return true;
+      }
+    }
   }
   return false;
 }
@@ -97,7 +190,8 @@ export function targetsCapabilitiesManifest(rawPath, cwd, baseDir = null) {
 /**
  * Determine whether `rawPath` targets any Role OS control file (hooks, settings, session state,
  * capability manifest) or, when `includeDirs` is true, a protected control directory
- * (`.claude`, `.claude/hooks`, `.claude/role-os`).
+ * (`.claude`, `.claude/hooks`, `.claude/role-os`). Resolves symlinks (including dangling
+ * symlinks and symlinked ancestor directories) so workspace symlinks cannot bypass the guard.
  *
  * Returns the matched canonical control target string, or null if not protected.
  */
@@ -110,47 +204,66 @@ export function matchProtectedControlPath(rawPath, cwd, { includeDirs = false, b
     return CAPABILITIES_FILE;
   }
 
-  const normalizedPosix = normPosix(trimmed);
-  const lowerPosix = normalizedPosix.toLowerCase();
-
-  for (const rel of PROTECTED_CONTROL_FILES) {
-    const lowerRel = rel.toLowerCase();
-    if (lowerPosix === lowerRel || lowerPosix.endsWith("/" + lowerRel)) {
-      return rel;
-    }
-  }
-  // Any file inside `.claude/hooks/` is a protected control file (hooks, helpers, state, markers)
-  if (lowerPosix.startsWith(".claude/hooks/") || lowerPosix.includes("/.claude/hooks/")) {
-    return ".claude/hooks/*";
-  }
-
-  if (includeDirs) {
-    for (const dirRel of PROTECTED_CONTROL_DIRS) {
-      const lowerDir = dirRel.toLowerCase();
-      if (lowerPosix === lowerDir || lowerPosix.endsWith("/" + lowerDir)) {
-        return dirRel;
+  const checkLexicalPosix = (p) => {
+    const lowerPosix = normPosix(p).toLowerCase();
+    for (const rel of PROTECTED_CONTROL_FILES) {
+      const lowerRel = rel.toLowerCase();
+      if (lowerPosix === lowerRel || lowerPosix.endsWith("/" + lowerRel)) {
+        return rel;
       }
     }
-  }
+    // Any file inside `.claude/hooks/` is a protected control file (hooks, helpers, state, markers)
+    if (lowerPosix.startsWith(".claude/hooks/") || lowerPosix.includes("/.claude/hooks/")) {
+      return ".claude/hooks/*";
+    }
+    if (includeDirs) {
+      for (const dirRel of PROTECTED_CONTROL_DIRS) {
+        const lowerDir = dirRel.toLowerCase();
+        if (lowerPosix === lowerDir || lowerPosix.endsWith("/" + lowerDir)) {
+          return dirRel;
+        }
+      }
+    }
+    return null;
+  };
+
+  const lexHit = checkLexicalPosix(trimmed);
+  if (lexHit) return lexHit;
 
   const effectiveBase = baseDir || cwd;
   if (cwd && effectiveBase) {
     // Strip trailing glob wildcard (e.g. `.claude/hooks/*` or `*`) to inspect parent path
     const cleaned = trimmed.replace(/[*?]+$/, "") || ".";
     const resolvedTarget = resolve(effectiveBase, cleaned);
-    for (const rel of PROTECTED_CONTROL_FILES) {
-      if (samePath(resolvedTarget, resolve(cwd, rel))) {
-        return rel;
+    const canonicalRes = resolveCanonicalPath(cleaned, effectiveBase);
+    if (canonicalRes.loop) {
+      return ".claude/* (symlink loop)";
+    }
+
+    const targetsToCheck = [resolvedTarget];
+    if (canonicalRes.path && !samePath(canonicalRes.path, resolvedTarget)) {
+      targetsToCheck.push(canonicalRes.path);
+      const canonPosixHit = checkLexicalPosix(canonicalRes.path);
+      if (canonPosixHit) return canonPosixHit;
+    }
+
+    for (const target of targetsToCheck) {
+      for (const rel of PROTECTED_CONTROL_FILES) {
+        if (controlPathCandidates(cwd, rel).some((mp) => samePath(target, mp))) {
+          return rel;
+        }
       }
-    }
-    const hooksDirAbs = resolve(cwd, ".claude/hooks");
-    if (isInsideDir(resolvedTarget, hooksDirAbs)) {
-      return samePath(resolvedTarget, hooksDirAbs) ? (includeDirs ? ".claude/hooks" : null) : ".claude/hooks/*";
-    }
-    if (includeDirs) {
-      for (const dirRel of PROTECTED_CONTROL_DIRS) {
-        if (samePath(resolvedTarget, resolve(cwd, dirRel))) {
-          return dirRel;
+      for (const hooksDirAbs of controlPathCandidates(cwd, ".claude/hooks")) {
+        if (isInsideDir(target, hooksDirAbs)) {
+          if (!samePath(target, hooksDirAbs)) return ".claude/hooks/*";
+          if (includeDirs) return ".claude/hooks";
+        }
+      }
+      if (includeDirs) {
+        for (const dirRel of PROTECTED_CONTROL_DIRS) {
+          if (controlPathCandidates(cwd, dirRel).some((mp) => samePath(target, mp))) {
+            return dirRel;
+          }
         }
       }
     }
@@ -188,7 +301,8 @@ function extractBashControlTarget(cwd, command, { onlyManifest = false } = {}) {
     if (cdMatch) {
       const dirArg = cdMatch[1] || cdMatch[2] || cdMatch[3];
       if (dirArg && dirArg !== "-") {
-        segmentCwd = resolve(segmentCwd, dirArg);
+        const canonCd = resolveCanonicalPath(dirArg, segmentCwd);
+        segmentCwd = canonCd.path || resolve(segmentCwd, dirArg);
       }
       continue;
     }
@@ -198,7 +312,10 @@ function extractBashControlTarget(cwd, command, { onlyManifest = false } = {}) {
     const gitCMatch = seg.match(/\bgit\s+-C\s+(?:"([^"]+)"|'([^']+)'|(\S+))/i);
     if (gitCMatch) {
       const gitDir = gitCMatch[1] || gitCMatch[2] || gitCMatch[3];
-      if (gitDir) cmdBase = resolve(segmentCwd, gitDir);
+      if (gitDir) {
+        const canonGit = resolveCanonicalPath(gitDir, segmentCwd);
+        cmdBase = canonGit.path || resolve(segmentCwd, gitDir);
+      }
     }
 
     // Only inspect segments that perform a write/mutation (or when the whole command runs an inline script).
@@ -210,7 +327,7 @@ function extractBashControlTarget(cwd, command, { onlyManifest = false } = {}) {
     // block immediately.
     if (!onlyManifest) {
       for (const dirRel of [".claude/hooks", ".claude/role-os"]) {
-        if (isInsideDir(cmdBase, resolve(rootCwd, dirRel))) {
+        if (controlPathCandidates(rootCwd, dirRel).some((dp) => isInsideDir(cmdBase, dp))) {
           if (/(?:^|\s)(?:\.|\*|\.\/\*)(?:\s|$)/.test(seg) || /\bgit\b[^|;&\n]*(?:clean|reset|checkout|restore)\b/i.test(seg)) {
             return dirRel;
           }

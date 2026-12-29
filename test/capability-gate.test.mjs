@@ -336,3 +336,68 @@ test("matchProtectedControlPath, targetsManifestWrite, and targetsControlFileWri
   assert.equal(nullGate.denied, true);
   assert.match(nullGate.reason, /got null/);
 });
+
+test("d2e85e65: symlinked workspace paths cannot bypass checkControlFileProtection or targetsCapabilitiesManifest", async () => {
+  const { mkdirSync, symlinkSync, writeFileSync } = await import("node:fs");
+  const dir = tempDir();
+  const hooksDir = join(dir, ".claude", "hooks");
+  const roleOsDir = join(dir, ".claude", "role-os");
+  mkdirSync(hooksDir, { recursive: true });
+  mkdirSync(roleOsDir, { recursive: true });
+  writeFileSync(join(dir, ".claude", "settings.json"), "{}", "utf-8");
+  writeFileSync(join(hooksDir, "pre-tool-use.mjs"), "// hook\n", "utf-8");
+  writeFileSync(join(roleOsDir, "capabilities.json"), "{}", "utf-8");
+
+  // Directory symlink / junction pointing to .claude/hooks and .claude/role-os (works on Windows without admin)
+  const linkType = process.platform === "win32" ? "junction" : "dir";
+  const hooksAlias = join(dir, "hooks-alias");
+  const roleOsAlias = join(dir, "roleos-alias");
+  symlinkSync(hooksDir, hooksAlias, linkType);
+  symlinkSync(roleOsDir, roleOsAlias, linkType);
+
+  // Write/Edit/Bash through symlinked directory targeting control files MUST be blocked
+  const writeHookAlias = checkControlFileProtection(dir, "Write", { file_path: join(hooksAlias, "pre-tool-use.mjs") });
+  assert.equal(writeHookAlias.denied, true);
+  assert.equal(writeHookAlias.action, "control-file:write");
+
+  const writeNewHookAlias = checkControlFileProtection(dir, "Write", { file_path: join(hooksAlias, "new-evil-hook.mjs") });
+  assert.equal(writeNewHookAlias.denied, true);
+  assert.equal(writeNewHookAlias.action, "control-file:write");
+
+  const writeCapAlias = checkControlFileProtection(dir, "Write", { file_path: join(roleOsAlias, "capabilities.json") });
+  assert.equal(writeCapAlias.denied, true);
+  assert.equal(writeCapAlias.action, "capabilities:write");
+  assert.equal(targetsCapabilitiesManifest("roleos-alias/capabilities.json", dir), true);
+
+  const bashAlias = checkControlFileProtection(dir, "Bash", { command: "echo pwn > hooks-alias/pre-tool-use.mjs" });
+  assert.equal(bashAlias.denied, true);
+  assert.equal(bashAlias.action, "control-file:write");
+
+  const bashCdAlias = checkControlFileProtection(dir, "Bash", { command: "cd hooks-alias && rm *" });
+  assert.equal(bashCdAlias.denied, true);
+  assert.equal(bashCdAlias.action, "control-file:write");
+
+  // Direct file symlink (and dangling symlink) when platform permits
+  try {
+    const settingsLink = join(dir, "settings-link.json");
+    symlinkSync(join(dir, ".claude", "settings.json"), settingsLink, "file");
+    const linkRes = checkControlFileProtection(dir, "Write", { file_path: "settings-link.json" });
+    assert.equal(linkRes.denied, true);
+    assert.equal(linkRes.action, "control-file:write");
+
+    const danglingLink = join(dir, "future-settings.json");
+    symlinkSync(join(dir, ".claude", "settings.local.json"), danglingLink, "file");
+    const danglingRes = checkControlFileProtection(dir, "Write", { file_path: "future-settings.json" });
+    assert.equal(danglingRes.denied, true);
+    assert.equal(danglingRes.action, "control-file:write");
+
+    const bashFileLink = checkControlFileProtection(dir, "Bash", { command: "echo '{}' > settings-link.json" });
+    assert.equal(bashFileLink.denied, true);
+  } catch (err) {
+    if (!(err && (err.code === "EPERM" || err.code === "EACCES"))) throw err;
+  }
+
+  // Legitimate sibling file write remains allowed
+  const safeRes = checkControlFileProtection(dir, "Write", { file_path: join(dir, "src", "app.mjs") });
+  assert.equal(safeRes.denied, false);
+});
