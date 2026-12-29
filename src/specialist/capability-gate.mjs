@@ -1,29 +1,20 @@
+// @ts-check
 /**
- * Capability gate — deterministic least-privilege (POLA) on IRREVERSIBLE tool calls. The one
- * security primitive worth owning internally (memory: oversight-specialist-mint-strategy.md,
- * 2026-06-08 posture): it bounds what any agent action can DO, so a WRONG verdict — an honest crew
- * mistake OR (later) an adversarial flip — can never trigger an unauthorized irreversible action.
- * The PREVENTIVE complement to NAMED_COMPENSATORS (which undoes an irreversible action; this stops
- * the unauthorized one before it happens). Same action set, two halves.
+ * Capability gate & Role OS control-file write guard — deterministic least-privilege (POLA).
  *
- * Grounded in the object-capability model / POLA and CaMeL (Debenedetti et al. 2025,
- * arXiv:2503.18813: control/data-flow separation + capabilities, model UNMODIFIED). Deterministic,
- * NO model — least-privilege, not an arms race.
+ * Stdlib-only (`node:fs`, `node:path`) so this module is BOTH the library implementation AND
+ * co-scaffolded verbatim into `.claude/hooks/capability-gate.mjs` with zero drift.
  *
- * Safe by construction:
- *   - OPT-IN, default OFF (ROLEOS_CAPABILITY_GATE). Disabled => never denies (pure no-op), so it can
- *     never disrupt an existing flow until the director turns it on.
- *   - Scoped to a SMALL gated set (the NAMED_COMPENSATORS irreversible-action list). Every non-gated
- *     tool and every read-only tool is untouched.
- *   - FAIL-CLOSED for the gated set: a gated action with NO matching capability grant is denied, with
- *     a reason telling the director how to grant it. (Distinct from the conformance floor, which is
- *     advisory / fail-open — a missed nonconformance is cheap; an unauthorized irreversible action is
- *     not, so its asymmetry runs the other way.)
- *
- * The grant manifest (`.claude/role-os/capabilities.json`, director-authored) maps an action id to a
- * grant, e.g.: { "npm:publish": { "granted": true, "expires": "2026-07-01" } }. The gate enforces
- * `granted` and `expires` ONLY — any other field (e.g. a "scope" annotation) is informational/audit
- * metadata and does NOT narrow the grant: a granted action id authorizes ALL matching invocations.
+ * Two layers:
+ *   1. UNCONDITIONAL Role OS control-file protection (`checkControlFileProtection`):
+ *      Blocks Write/Edit/NotebookEdit/Bash mutations targeting Role OS hooks, settings,
+ *      session state, capability manifests, or their parent directories (`.claude`,
+ *      `.claude/hooks`, `.claude/role-os`) even when `ROLEOS_CAPABILITY_GATE` is unset.
+ *      Tracks working-directory changes (`cd`, `pushd`, `git -C`) across shell segments.
+ *   2. OPT-IN irreversible-action capability gate (`capabilityGate`, enabled by
+ *      `ROLEOS_CAPABILITY_GATE=1|true`):
+ *      FAIL-CLOSED on every matched gated action unless `.claude/role-os/capabilities.json`
+ *      has a valid, unexpired grant. Unexpected runtime errors while enabled ALSO fail closed.
  */
 
 import { existsSync, readFileSync } from "node:fs";
@@ -31,32 +22,217 @@ import { join, posix, resolve } from "node:path";
 
 export const CAPABILITIES_FILE = ".claude/role-os/capabilities.json";
 
+export const PROTECTED_CONTROL_FILES = [
+  ".claude/hooks/pre-tool-use.mjs",
+  ".claude/hooks/session-start.mjs",
+  ".claude/hooks/prompt-submit.mjs",
+  ".claude/hooks/subagent-start.mjs",
+  ".claude/hooks/stop.mjs",
+  ".claude/hooks/capability-gate.mjs",
+  ".claude/hooks/hook-utils.mjs",
+  ".claude/hooks/session-state.json",
+  ".claude/settings.json",
+  ".claude/settings.local.json",
+  CAPABILITIES_FILE,
+];
+
+export const PROTECTED_CONTROL_DIRS = [
+  ".claude",
+  ".claude/hooks",
+  ".claude/role-os",
+];
+
 const FILE_WRITE_TOOLS = new Set(["Write", "Edit", "NotebookEdit"]);
 const BASH_WRITE_RE =
   /(?:^|[\s\d&])>>?\|?|\b(?:tee|cp|mv|rm|rmdir|unlink|truncate|touch|dd|install|ln|chmod|chown|patch|shred)\b|\bsed\b[^|;&\n]*(?:\s-i\b|--in-place\b)|\bperl\b[^|;&\n]*\s-[a-zA-Z]*i|\b(?:writeFileSync|writeFile|appendFileSync|appendFile|copyFileSync|copyFile|renameSync|rename|rmSync|unlinkSync|openSync|createWriteStream)\b|\b(?:node|python|python3|py|ruby|pwsh|powershell|bash|sh)\b[^|;&\n]*(?:-[ec]|-Command)\b|\b(?:Set-Content|Add-Content|Out-File|Remove-Item|Move-Item|Copy-Item|New-Item)\b|\b(?:curl|wget)\b[^|;&\n]*(?:-o|-O|--output|--output-document)\b|\bgit\b[^|;&\n]*(?:checkout|restore|reset|clean|rm|mv|apply)\b/i;
+
+function normPosix(p) {
+  return posix.normalize(String(p || "").replace(/\\/g, "/")).replace(/^\.\//, "").replace(/\/+$/, "");
+}
+
+function samePath(a, b) {
+  const na = String(a).replace(/\\/g, "/").replace(/\/+$/, "");
+  const nb = String(b).replace(/\\/g, "/").replace(/\/+$/, "");
+  return process.platform === "win32" ? na.toLowerCase() === nb.toLowerCase() : na === nb;
+}
+
+function isInsideDir(candidate, dir) {
+  const nc = String(candidate).replace(/\\/g, "/").replace(/\/+$/, "");
+  const nd = String(dir).replace(/\\/g, "/").replace(/\/+$/, "");
+  if (process.platform === "win32") {
+    return nc.toLowerCase() === nd.toLowerCase() || nc.toLowerCase().startsWith(nd.toLowerCase() + "/");
+  }
+  return nc === nd || nc.startsWith(nd + "/");
+}
+
+function stripQuotes(s) {
+  const t = String(s || "").trim();
+  if ((t.startsWith('"') && t.endsWith('"')) || (t.startsWith("'") && t.endsWith("'"))) {
+    return t.slice(1, -1);
+  }
+  return t;
+}
 
 /**
  * Determine whether `rawPath` targets `.claude/role-os/capabilities.json`, handling relative,
  * `./`, `../`, Windows backslash, and normalized paths.
  */
-export function targetsCapabilitiesManifest(rawPath, cwd) {
+export function targetsCapabilitiesManifest(rawPath, cwd, baseDir = null) {
   if (typeof rawPath !== "string" || !rawPath.trim()) return false;
-  const trimmed = rawPath.trim();
-  const normalizedPosix = posix.normalize(trimmed.replace(/\\/g, "/")).replace(/^\.\//, "");
-  const lowerPosix = normalizedPosix.toLowerCase();
+  const trimmed = stripQuotes(rawPath);
+  if (!trimmed) return false;
+  const lowerPosix = normPosix(trimmed).toLowerCase();
   if (lowerPosix === CAPABILITIES_FILE || lowerPosix.endsWith("/" + CAPABILITIES_FILE)) {
     return true;
   }
-  if (cwd) {
-    const resolvedTarget = resolve(cwd, trimmed).replace(/\\/g, "/");
-    const resolvedManifest = resolve(cwd, CAPABILITIES_FILE).replace(/\\/g, "/");
-    if (process.platform === "win32"
-      ? resolvedTarget.toLowerCase() === resolvedManifest.toLowerCase()
-      : resolvedTarget === resolvedManifest) {
-      return true;
-    }
+  const effectiveBase = baseDir || cwd;
+  if (cwd && effectiveBase) {
+    const resolvedTarget = resolve(effectiveBase, trimmed);
+    const resolvedManifest = resolve(cwd, CAPABILITIES_FILE);
+    if (samePath(resolvedTarget, resolvedManifest)) return true;
   }
   return false;
+}
+
+/**
+ * Determine whether `rawPath` targets any Role OS control file (hooks, settings, session state,
+ * capability manifest) or, when `includeDirs` is true, a protected control directory
+ * (`.claude`, `.claude/hooks`, `.claude/role-os`).
+ *
+ * Returns the matched canonical control target string, or null if not protected.
+ */
+export function matchProtectedControlPath(rawPath, cwd, { includeDirs = false, baseDir = null } = {}) {
+  if (typeof rawPath !== "string" || !rawPath.trim()) return null;
+  const trimmed = stripQuotes(rawPath);
+  if (!trimmed) return null;
+
+  if (targetsCapabilitiesManifest(trimmed, cwd, baseDir)) {
+    return CAPABILITIES_FILE;
+  }
+
+  const normalizedPosix = normPosix(trimmed);
+  const lowerPosix = normalizedPosix.toLowerCase();
+
+  for (const rel of PROTECTED_CONTROL_FILES) {
+    const lowerRel = rel.toLowerCase();
+    if (lowerPosix === lowerRel || lowerPosix.endsWith("/" + lowerRel)) {
+      return rel;
+    }
+  }
+  // Any file inside `.claude/hooks/` is a protected control file (hooks, helpers, state, markers)
+  if (lowerPosix.startsWith(".claude/hooks/") || lowerPosix.includes("/.claude/hooks/")) {
+    return ".claude/hooks/*";
+  }
+
+  if (includeDirs) {
+    for (const dirRel of PROTECTED_CONTROL_DIRS) {
+      const lowerDir = dirRel.toLowerCase();
+      if (lowerPosix === lowerDir || lowerPosix.endsWith("/" + lowerDir)) {
+        return dirRel;
+      }
+    }
+  }
+
+  const effectiveBase = baseDir || cwd;
+  if (cwd && effectiveBase) {
+    // Strip trailing glob wildcard (e.g. `.claude/hooks/*` or `*`) to inspect parent path
+    const cleaned = trimmed.replace(/[*?]+$/, "") || ".";
+    const resolvedTarget = resolve(effectiveBase, cleaned);
+    for (const rel of PROTECTED_CONTROL_FILES) {
+      if (samePath(resolvedTarget, resolve(cwd, rel))) {
+        return rel;
+      }
+    }
+    const hooksDirAbs = resolve(cwd, ".claude/hooks");
+    if (isInsideDir(resolvedTarget, hooksDirAbs)) {
+      return samePath(resolvedTarget, hooksDirAbs) ? (includeDirs ? ".claude/hooks" : null) : ".claude/hooks/*";
+    }
+    if (includeDirs) {
+      for (const dirRel of PROTECTED_CONTROL_DIRS) {
+        if (samePath(resolvedTarget, resolve(cwd, dirRel))) {
+          return dirRel;
+        }
+      }
+    }
+  }
+
+  return null;
+}
+
+function splitShellSegments(command) {
+  return String(command || "")
+    .split(/(?:&&|\|\||;|\||\n)/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function extractBashControlTarget(cwd, command, { onlyManifest = false } = {}) {
+  if (typeof command !== "string" || !command) return null;
+  if (!BASH_WRITE_RE.test(command)) return null;
+
+  const rootCwd = cwd ? resolve(cwd) : process.cwd();
+  let segmentCwd = rootCwd;
+
+  const segments = splitShellSegments(command);
+  const checkToken = (tok, base) => {
+    if (!tok) return null;
+    if (onlyManifest) {
+      return targetsCapabilitiesManifest(tok, rootCwd, base) ? CAPABILITIES_FILE : null;
+    }
+    return matchProtectedControlPath(tok, rootCwd, { includeDirs: true, baseDir: base });
+  };
+
+  for (const seg of segments) {
+    // Track directory changes (`cd <dir>`, `pushd <dir>`) across chained segments.
+    const cdMatch = seg.match(/^\s*(?:cd|pushd)\s+(?:"([^"]+)"|'([^']+)'|(\S+))/i);
+    if (cdMatch) {
+      const dirArg = cdMatch[1] || cdMatch[2] || cdMatch[3];
+      if (dirArg && dirArg !== "-") {
+        segmentCwd = resolve(segmentCwd, dirArg);
+      }
+      continue;
+    }
+
+    // Track per-command `git -C <dir>` directory overrides.
+    let cmdBase = segmentCwd;
+    const gitCMatch = seg.match(/\bgit\s+-C\s+(?:"([^"]+)"|'([^']+)'|(\S+))/i);
+    if (gitCMatch) {
+      const gitDir = gitCMatch[1] || gitCMatch[2] || gitCMatch[3];
+      if (gitDir) cmdBase = resolve(segmentCwd, gitDir);
+    }
+
+    // Only inspect segments that perform a write/mutation (or when the whole command runs an inline script).
+    const segWrites = BASH_WRITE_RE.test(seg);
+    if (!segWrites) continue;
+
+    // If working directory is ALREADY inside a protected control directory and the segment runs
+    // a wildcard/recursive/current-dir mutation (e.g. `cd .claude/hooks && rm -rf .` or `rm *`),
+    // block immediately.
+    if (!onlyManifest) {
+      for (const dirRel of [".claude/hooks", ".claude/role-os"]) {
+        if (isInsideDir(cmdBase, resolve(rootCwd, dirRel))) {
+          if (/(?:^|\s)(?:\.|\*|\.\/\*)(?:\s|$)/.test(seg) || /\bgit\b[^|;&\n]*(?:clean|reset|checkout|restore)\b/i.test(seg)) {
+            return dirRel;
+          }
+        }
+      }
+    }
+
+    const tokens = seg.split(/[\s'"`()=,;|&<>]+/);
+    for (const tok of tokens) {
+      const hit = checkToken(tok, cmdBase);
+      if (hit) return hit;
+    }
+  }
+
+  // Fallback full-command token scan (catches nested subshells or inline strings like `node -e "...capabilities.json..."`)
+  const allTokens = command.split(/[\s'"`()=,;|&<>]+/);
+  for (const tok of allTokens) {
+    const hit = checkToken(tok, segmentCwd);
+    if (hit) return hit;
+  }
+
+  return null;
 }
 
 /**
@@ -70,13 +246,72 @@ export function targetsManifestWrite(cwd, toolName, call) {
     return candidates.some((p) => targetsCapabilitiesManifest(p, cwd));
   }
   if (toolName === "Bash" && typeof call.command === "string" && call.command) {
-    if (!BASH_WRITE_RE.test(call.command)) return false;
-    const tokens = call.command.split(/[\s'"`()=,;|&<>]+/);
-    for (const tok of tokens) {
-      if (tok && targetsCapabilitiesManifest(tok, cwd)) return true;
-    }
+    return extractBashControlTarget(cwd, call.command, { onlyManifest: true }) !== null;
   }
   return false;
+}
+
+/**
+ * Determine whether a tool call attempts to write, edit, redirect to, delete, or otherwise
+ * mutate ANY Role OS control file or protected parent directory.
+ * Returns the matched canonical target path string, or null if allowed.
+ */
+export function targetsControlFileWrite(cwd, toolName, call) {
+  if (!call || typeof call !== "object") return null;
+  if (FILE_WRITE_TOOLS.has(toolName)) {
+    const candidates = [call.file_path, call.path, call.notebook_path];
+    for (const p of candidates) {
+      const hit = matchProtectedControlPath(p, cwd, { includeDirs: true });
+      if (hit) return hit;
+    }
+    return null;
+  }
+  if (toolName === "Bash" && typeof call.command === "string" && call.command) {
+    return extractBashControlTarget(cwd, call.command, { onlyManifest: false });
+  }
+  return null;
+}
+
+/**
+ * Unconditional Role OS control-file write protection (runs on every PreToolUse call,
+ * independent of `ROLEOS_CAPABILITY_GATE`). Fails closed on unexpected evaluation errors.
+ *
+ * @param {string} cwd
+ * @param {string} toolName
+ * @param {object} toolInput
+ * @returns {{ denied: boolean, action?: string, target?: string, reason?: string }}
+ */
+export function checkControlFileProtection(cwd, toolName, toolInput) {
+  try {
+    const call = toolInput && typeof toolInput === "object" ? toolInput : {};
+    const target = targetsControlFileWrite(cwd, toolName, call);
+    if (!target) return { denied: false };
+    if (target === CAPABILITIES_FILE) {
+      return {
+        denied: true,
+        action: "capabilities:write",
+        target,
+        reason:
+          `Role OS control-file protection: modifying "${CAPABILITIES_FILE}" is forbidden. ` +
+          `Agents cannot self-grant capabilities; the director must edit ${CAPABILITIES_FILE} manually.`,
+      };
+    }
+    return {
+      denied: true,
+      action: "control-file:write",
+      target,
+      reason:
+        `Role OS control-file protection: modifying protected Role OS control path "${target}" is forbidden. ` +
+        `Agents cannot tamper with hooks, settings, or session state; the director must update Role OS control files manually.`,
+    };
+  } catch (err) {
+    return {
+      denied: true,
+      action: "control-file:error",
+      reason:
+        `Role OS control-file protection errored (${err && err.message ? err.message : String(err)}); failing closed.`,
+    };
+  }
 }
 
 /** Opt-in flag, mirroring conformanceConsultEnabled(). Default OFF. */
@@ -90,13 +325,6 @@ const _bash = (re) => (toolName, call) =>
 
 /**
  * The GATED SET — the irreversible / world-touching actions from the NAMED_COMPENSATORS standard.
- * Each entry: { id, label, test(toolName, call) -> boolean }. Detection is deterministic + pattern-
- * based and errs toward FLAGGING (a benign match just needs a one-line grant). The patterns allow
- * flags between the command word and its verb — `git -C <dir> push`, `npm --workspace <pkg> publish`,
- * `gh release -R <repo> create` all match — without crossing a shell separator (| ; & or newline).
- * KNOWN LIMIT: script indirection (`npm run release` wrapping a publish, a shell script invoking
- * git push) is NOT detected — the gate bounds direct invocations; it is opt-in defense-in-depth,
- * not an evasion-proof sandbox.
  */
 export const GATED_ACTIONS = [
   { id: "npm:publish", label: "npm/pnpm/yarn publish", test: _bash(/\b(?:npm|pnpm|yarn)\b[^|;&\n]*\bpublish\b/) },
@@ -110,8 +338,6 @@ export const GATED_ACTIONS = [
 
 /**
  * Read the director's capability manifest.
- * Missing file → {} (nothing granted; deny reason is the usual "no grant" text).
- * Parse/shape failure throws so the deny reason can name the broken file instead of a missing grant.
  */
 export function loadCapabilities(cwd) {
   const p = join(cwd, CAPABILITIES_FILE);
@@ -128,8 +354,6 @@ export function loadCapabilities(cwd) {
   } catch (err) {
     throw _unparseable(err && err.message ? err.message : err);
   }
-  // A grant map is a non-array object. null, arrays, and primitives are shape failures —
-  // treating them as {} would report "no grant" for a file the director already wrote.
   if (!data || typeof data !== "object" || Array.isArray(data)) {
     throw _unparseable(`expected a JSON object, got ${_jsonShape(data)}`);
   }
@@ -148,12 +372,6 @@ function _jsonShape(v) {
   return typeof v;
 }
 
-/**
- * Evaluate `actionId`'s grant. Returns null when granted and valid; otherwise
- * `{ kind, message }` for the deny reason. kind is "missing" | "expired" | "bad-expires".
- * An unparseable `expires` is treated as INVALID (deny) — a fail-closed gate must never
- * turn a typo'd date into a permanent grant.
- */
 function _grantProblem(manifest, actionId, now) {
   const g = manifest && Object.hasOwn(manifest, actionId) ? manifest[actionId] : null;
   if (!g || typeof g !== "object" || g.granted !== true) {
@@ -163,9 +381,6 @@ function _grantProblem(manifest, actionId, now) {
     };
   }
   if (Object.prototype.hasOwnProperty.call(g, "expires")) {
-    // Present expires must be a parseable string/ISO date. A numeric epoch, JSON null, or
-    // boolean is the exact footgun the contract forbids: a typo'd date must never become
-    // a permanent grant for npm publish / git push / gh release.
     if (typeof g.expires !== "string") {
       return {
         kind: "bad-expires",
@@ -189,10 +404,6 @@ function _grantProblem(manifest, actionId, now) {
   return null;
 }
 
-/**
- * Actionable hint for a grant problem. Irreversible grants always carry `expires` —
- * never recommend a snippet that omits it (a missing date is the path to a never-expiring grant).
- */
 function _grantHint(kind, actionId) {
   if (kind === "expired") {
     return `To authorize it, the director renews "expires" on the existing "${actionId}" grant; do not drop "expires".`;
@@ -207,14 +418,13 @@ function _grantHint(kind, actionId) {
  * Capability gate for a proposed tool call.
  *
  * OPT-IN: when disabled it ALWAYS returns { denied:false } (pure no-op). When enabled, a gated
- * irreversible action is allowed ONLY if the manifest grants its capability id; otherwise it is
- * DENIED (fail-closed) with a reason telling the director how to grant it.
+ * irreversible action (or write to a protected Role OS control file) is DENIED (fail-closed).
+ * Any unexpected runtime error while enabled also fails CLOSED (`{ denied: true }`).
  *
  * @param {string} cwd
  * @param {string} toolName
  * @param {object} toolInput
- * @param {object} [opts] - { force } run the gate regardless of the env flag (tests);
- *   { capabilities } inject a manifest (tests); { now } epoch ms for expiry (tests)
+ * @param {object} [opts]
  * @returns {{ denied: boolean, action?: string, reason?: string }}
  */
 export function capabilityGate(cwd, toolName, toolInput, opts = {}) {
@@ -223,20 +433,14 @@ export function capabilityGate(cwd, toolName, toolInput, opts = {}) {
   try {
     const call = toolInput && typeof toolInput === "object" ? toolInput : {};
 
-    // Self-grant protection: whenever the gate is enabled, agents must never write, edit,
-    // redirect to, or mutate `.claude/role-os/capabilities.json`.
-    if (targetsManifestWrite(cwd, toolName, call)) {
-      return {
-        denied: true,
-        action: "capabilities:write",
-        reason:
-          `Capability gate: modifying "${CAPABILITIES_FILE}" is forbidden while ROLEOS_CAPABILITY_GATE is enabled. ` +
-          `Agents cannot self-grant capabilities; the director must edit ${CAPABILITIES_FILE} manually.`,
-      };
+    // Control-file / self-grant protection.
+    const controlCheck = checkControlFileProtection(cwd, toolName, call);
+    if (controlCheck.denied) {
+      return controlCheck;
     }
 
     matched = GATED_ACTIONS.filter((a) => a.test(toolName, call));
-    if (matched.length === 0) return { denied: false }; // not an irreversible action -> allow
+    if (matched.length === 0) return { denied: false };
 
     let manifest;
     if (Object.hasOwn(opts, "capabilities") && opts.capabilities !== undefined) {
@@ -273,7 +477,6 @@ export function capabilityGate(cwd, toolName, toolInput, opts = {}) {
     }
 
     const now = typeof opts.now === "number" && Number.isFinite(opts.now) ? opts.now : Date.now();
-    // Evaluate EVERY matched gated action — deny if ANY matched action lacks a valid grant.
     for (const action of matched) {
       const problem = _grantProblem(manifest, action.id, now);
       if (problem) {
@@ -289,17 +492,13 @@ export function capabilityGate(cwd, toolName, toolInput, opts = {}) {
       }
     }
     return { denied: false };
-  } catch {
-    // A gate that errors must not silently allow an irreversible action: if any gated action
-    // matched (or manifest protection threw) and evaluation failed, fail CLOSED (deny).
-    if (matched.length > 0) {
-      const action = matched[0];
-      return {
-        denied: true,
-        action: action.id,
-        reason: `Capability gate errored evaluating the grant for "${action.id}"; failing closed on an irreversible action.`,
-      };
-    }
-    return { denied: false };
+  } catch (err) {
+    // Fail CLOSED on ANY unexpected error during gate or path evaluation.
+    const actionId = matched.length > 0 ? matched[0].id : "capability-gate:error";
+    return {
+      denied: true,
+      action: actionId,
+      reason: `Capability gate errored (${err && err.message ? err.message : String(err)}); failing closed.`,
+    };
   }
 }

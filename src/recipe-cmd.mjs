@@ -12,6 +12,7 @@
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { parseRecipeCard, recipeTemplate, STANDARD_CONTROLS } from "./specialist/recipe-card.mjs";
+import { parseCliArgs } from "./cli-args.mjs";
 
 export async function recipeCommand(args) {
   const sub = args[0];
@@ -53,18 +54,10 @@ Link a card to a specialist version:
 `);
 }
 
+const RECIPE_BOOLEAN_FLAGS = ["json", "force"];
+
 function parseArgs(args) {
-  const flags = {};
-  const positional = [];
-  for (let i = 0; i < args.length; i++) {
-    const a = args[i];
-    if (a.startsWith("--")) {
-      const next = args[i + 1];
-      if (next !== undefined && !next.startsWith("--")) { flags[a.slice(2)] = next; i += 1; }
-      else flags[a.slice(2)] = true;
-    } else positional.push(a);
-  }
-  return { flags, positional };
+  return parseCliArgs(args, { booleanFlags: RECIPE_BOOLEAN_FLAGS });
 }
 
 function throwUsage(detail) {

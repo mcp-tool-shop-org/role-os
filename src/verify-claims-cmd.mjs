@@ -15,6 +15,9 @@
 import { writeFileSync, existsSync, readFileSync } from "node:fs";
 import { resolve, dirname, basename } from "node:path";
 import { runClaimsGate } from "./verify-claims.mjs";
+import { parseCliArgs } from "./cli-args.mjs";
+
+const CLAIMS_BOOLEAN_FLAGS = ["json", "strict-refuted", "no-receipt"];
 
 export async function verifyClaimsCommand(args) {
   const { flags, positional } = parseArgs(args);
@@ -115,24 +118,7 @@ function splitCsv(s) {
 }
 
 function parseArgs(args) {
-  const flags = {};
-  const positional = [];
-  for (let i = 0; i < args.length; i++) {
-    const a = args[i];
-    if (a.startsWith("--")) {
-      const name = a.slice(2);
-      const next = args[i + 1];
-      if (next !== undefined && !next.startsWith("--")) {
-        flags[name] = next;
-        i += 1;
-      } else {
-        flags[name] = true;
-      }
-    } else {
-      positional.push(a);
-    }
-  }
-  return { flags, positional };
+  return parseCliArgs(args, { booleanFlags: CLAIMS_BOOLEAN_FLAGS });
 }
 
 function printReport(claimsFile, r) {

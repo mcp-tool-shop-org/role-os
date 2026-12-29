@@ -28,7 +28,7 @@ function writeRegistry(path, over = {}) {
     specialists: [
       {
         role: "Verifier",
-        backend_url: "http://stub",
+        backend_url: "http://127.0.0.1:8000",
         fallback: "claude",
         workload_quota: 0.7,
         active_version: "v1",

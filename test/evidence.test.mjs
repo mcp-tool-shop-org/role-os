@@ -8,7 +8,6 @@ import {
   EVIDENCE_KINDS,
   EVIDENCE_STATUSES,
   VERDICT_TYPES,
-  ROLE_EVIDENCE_REQUIREMENTS,
 } from "../src/evidence.mjs";
 
 // ── Schema constants ──────────────────────────────────────────────────────────

@@ -129,7 +129,7 @@ export function buildCurriculum(curriculum, config = {}) {
   if (!curriculum || !Array.isArray(curriculum.techniques)) {
     return { status: "unavailable", note: "no curriculum export (KB has not published one yet)", techniques: [], edges: [] };
   }
-  const thin = config.thinWitness ?? THIN_WITNESS;
+  const _thin = config.thinWitness ?? THIN_WITNESS;
   const ids = new Set(curriculum.techniques.map((t) => t.id));
   const rawEdges = (curriculum.edges || []).filter((e) => ids.has(e.from) && ids.has(e.to) && e.from !== e.to);
 

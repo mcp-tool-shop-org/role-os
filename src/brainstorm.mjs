@@ -264,7 +264,6 @@ export function resolveFrame(input) {
 
   // v0.2: Incubation expand pass when novelty_bias is high
   const incubationExpand = request.novelty_bias === "high";
-  const incubationSteps = incubationExpand ? 1 : 0;
 
   // Build execution plan
   const phases = [

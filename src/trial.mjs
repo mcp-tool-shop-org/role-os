@@ -9,11 +9,9 @@
  * 5. No bluffing — role does not fake competence outside its mission
  */
 
-import { ROLE_CATALOG, scoreRole, MIN_SCORE_THRESHOLD } from "./route.mjs";
+import { ROLE_CATALOG } from "./route.mjs";
 import { TOOL_PROFILES } from "./tool-profiles.mjs";
 import { getRequirements } from "./evidence.mjs";
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
-import { join, resolve } from "node:path";
 
 // ── Trial types ───────────────────────────────────────────────────────────────
 

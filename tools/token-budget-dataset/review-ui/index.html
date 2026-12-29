@@ -35,8 +35,11 @@
     --mono:ui-monospace,"SF Mono","JetBrains Mono","Cascadia Code",Menlo,Consolas,monospace;
     --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
     --radius:8px;
+    --topbar-h:64px;
+    --dock-h:172px;
   }
   *{box-sizing:border-box;}
+  html{scroll-padding-top:calc(var(--topbar-h) + 12px);scroll-padding-bottom:calc(var(--dock-h) + 16px);}
   html,body{height:100%;}
   body{
     margin:0;
@@ -117,7 +120,7 @@
     border:1px solid var(--line-2);border-radius:4px;padding:0 4px;line-height:15px;}
 
   /* ============ main ============ */
-  main{flex:1;width:100%;max-width:1140px;margin:0 auto;padding:22px 20px 150px;}
+  main{flex:1;width:100%;max-width:1140px;margin:0 auto;padding:22px 20px calc(var(--dock-h) + 24px);}
 
   /* harvester banner */
   .banner{
@@ -281,12 +284,13 @@
   .icon-btn .ar{font-size:16px;line-height:1;}
 
   /* keyboard legend */
-  .legend-toggle{position:fixed;left:16px;bottom:84px;z-index:24;}
-  .legend{position:fixed;left:16px;bottom:120px;z-index:40;width:300px;
+  .legend{position:fixed;right:16px;top:calc(var(--topbar-h) + 8px);z-index:40;width:300px;
+    max-height:calc(100vh - var(--topbar-h) - 24px);overflow-y:auto;
     background:var(--panel);border:1px solid var(--line-2);border-radius:12px;padding:14px;
     box-shadow:0 18px 50px rgba(0,0,0,.5);display:none;}
   .legend.show{display:block;}
   .legend-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:11px;}
+  #legend-close{min-width:24px;min-height:24px;padding:4px 10px;font-size:12px;justify-content:center;}
   .legend h3{margin:0;font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-mut);}
   .legend-pref{display:flex;align-items:center;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line);
     font-size:12px;color:var(--ink-dim);cursor:pointer;}
@@ -337,7 +341,7 @@
   .all-done .big{font-family:var(--mono);font-size:13px;letter-spacing:.2em;color:var(--success);text-transform:uppercase;margin-bottom:12px;}
   .all-done h2{margin:0 0 8px;color:var(--ink);}
 
-  .toast{position:fixed;bottom:96px;left:50%;transform:translateX(-50%) translateY(20px);z-index:60;
+  .toast{position:fixed;bottom:calc(var(--dock-h) + 16px);left:50%;transform:translateX(-50%) translateY(20px);z-index:60;
     background:var(--panel-2);border:1px solid var(--line-2);border-radius:10px;padding:10px 16px;
     font-family:var(--mono);font-size:12.5px;color:var(--ink);box-shadow:0 12px 40px rgba(0,0,0,.5);
     opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;}
@@ -359,7 +363,7 @@
     .reviewer-field input{width:100%;min-width:0;}
     .stack-legend{grid-template-columns:repeat(2,1fr);}
     .facts{grid-template-columns:repeat(2,1fr);}
-    main{padding:16px 12px 190px;}
+    main{padding:16px 12px calc(var(--dock-h) + 24px);}
     .verdict-dock{padding:10px 12px 12px;}
     .note-field{min-width:0;width:100%;}
     .legend{left:12px;right:12px;width:auto;}
@@ -402,6 +406,7 @@
       <button class="btn" id="btn-load" type="button">Load queue</button>
       <button class="btn" id="btn-export" type="button">Export resolved</button>
       <button class="btn" id="btn-summary" type="button" aria-haspopup="dialog">Summary</button>
+      <button class="btn" id="legend-toggle" type="button" aria-expanded="false" aria-controls="legend" style="display:none;">⌨ Keys</button>
     </div>
   </header>
 
@@ -426,11 +431,10 @@
 </div>
 
 <!-- keyboard legend -->
-<button class="btn legend-toggle" id="legend-toggle" type="button" aria-expanded="false" aria-controls="legend" style="display:none;">⌨ Keys</button>
 <div class="legend" id="legend" role="dialog" aria-modal="false" aria-label="Keyboard shortcuts">
   <div class="legend-head">
     <h3>Keyboard</h3>
-    <button class="btn" id="legend-close" type="button" aria-label="Close keyboard shortcuts" style="padding:2px 8px;font-size:11px;">Close</button>
+    <button class="btn" id="legend-close" type="button" aria-label="Close keyboard shortcuts">Close</button>
   </div>
   <div class="legend-row"><span>Confirm harvester guess</span><span class="keys"><kbd>Enter</kbd><kbd>C</kbd></span></div>
   <div class="legend-row"><span style="color:var(--success)">success</span><span class="keys"><kbd>1</kbd></span></div>
@@ -664,6 +668,25 @@
   }
 
   /* ---------------- render ---------------- */
+  function syncLayoutOffsets(){
+    try{
+      const root = document.documentElement;
+      if(!root || !root.style || typeof root.style.setProperty !== "function") return;
+      const topbar = $("header.topbar");
+      if(topbar && typeof topbar.getBoundingClientRect === "function"){
+        const th = Math.ceil(topbar.getBoundingClientRect().height || 0);
+        if(th > 0) root.style.setProperty("--topbar-h", th + "px");
+      }
+      const dock = $("#verdict-dock");
+      if(!dock || (dock.style && dock.style.display === "none")){
+        root.style.setProperty("--dock-h", "0px");
+      } else if(typeof dock.getBoundingClientRect === "function"){
+        const dh = Math.ceil(dock.getBoundingClientRect().height || 0);
+        root.style.setProperty("--dock-h", dh + "px");
+      }
+    }catch(e){}
+  }
+
   function render(){
     updateHeader();
     if(!queue.length) return;
@@ -672,6 +695,7 @@
     const r = queue[idx];
     renderRecord(r);
     updateDock(r);
+    syncLayoutOffsets();
   }
 
   function updateHeader(){
@@ -837,7 +861,7 @@
     $("#record-view").innerHTML =
       '<div class="all-done">'+
         '<div class="big">// queue complete</div>'+
-        '<h2>All '+queue.length+' records reviewed</h2>'+
+        '<h2 id="done-title" tabindex="-1">All '+queue.length+' records reviewed</h2>'+
         '<p style="color:var(--ink-dim)">Open <b>Summary</b> to see the distribution, or <b>Export resolved</b> to download. You can still revisit any record with ← / →.</p>'+
         '<div style="display:flex;gap:10px;justify-content:center;margin-top:18px">'+
           '<button class="btn primary" id="done-export" type="button">Export resolved</button>'+
@@ -847,8 +871,16 @@
       '</div>';
     $("#done-export").onclick=exportResolved;
     $("#done-summary").onclick=openSummary;
-    $("#done-review").onclick=()=>{ idx=0; render(); };
+    $("#done-review").onclick=()=>{
+      idx=0;
+      render();
+      const firstVerdict = $("#verdicts .verdict");
+      if(firstVerdict && firstVerdict.focus) firstVerdict.focus();
+    };
     $("#verdict-dock").style.display="none";
+    syncLayoutOffsets();
+    const nextFocus = $("#done-export") || $("#done-title");
+    if(nextFocus && nextFocus.focus) nextFocus.focus();
   }
 
   /* ---------------- verdict dock ---------------- */
@@ -1120,6 +1152,19 @@
 
   buildDock();
   syncShortcutsUI();
+  syncLayoutOffsets();
+  if(typeof window !== "undefined" && typeof window.addEventListener === "function"){
+    window.addEventListener("resize", syncLayoutOffsets);
+  }
+  if(typeof ResizeObserver === "function"){
+    try{
+      const ro = new ResizeObserver(syncLayoutOffsets);
+      const topbar = $("header.topbar");
+      const dock = $("#verdict-dock");
+      if(topbar) ro.observe(topbar);
+      if(dock) ro.observe(dock);
+    }catch(e){}
+  }
   setBackgroundInert(true);
   $("#btn-load-2").focus();
 

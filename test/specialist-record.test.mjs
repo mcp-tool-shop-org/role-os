@@ -245,7 +245,7 @@ describe("lineage (S4 cross-training)", () => {
     };
     const reg = (version) => ({
       schema: "roleos-specialist-registry/v1",
-      specialists: [{ role: "R", backend_url: "http://x", fallback: "claude", workload_quota: 0.5, active_version: null, versions: [version] }],
+      specialists: [{ role: "R", backend_url: "http://127.0.0.1:8000", fallback: "claude", workload_quota: 0.5, active_version: null, versions: [version] }],
     });
     assert.equal(validateRegistry(reg({ ...base, lineage: { parents: ["p1", "p2"], method: "add-r32" } })).ok, true);
     assert.equal(validateRegistry(reg({ ...base, lineage: { parents: ["only-one"], method: "add" } })).ok, false);

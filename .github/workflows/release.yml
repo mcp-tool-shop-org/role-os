@@ -10,13 +10,14 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions: {}
 
 jobs:
   publish:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       id-token: write # OIDC token for npm Trusted Publishing
@@ -26,10 +27,15 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
         with:
-          node-version: 24
+          node-version: 22
+          cache: npm
           registry-url: https://registry.npmjs.org
       - run: npm ci
-      - run: npm test
+      - name: Security audit
+        run: npm audit --audit-level=moderate
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run verify
       - name: Pack (dry-run)
         if: github.event_name != 'release'
         run: npm pack --dry-run
@@ -44,6 +50,34 @@ jobs:
             echo "package.json version ($PKG_VERSION) does not match release tag ($RELEASE_TAG)"
             exit 1
           fi
+      - name: Scrub _authToken from .npmrc for clean OIDC publish
+        if: github.event_name == 'release'
+        run: |
+          for f in "$HOME/.npmrc" ".npmrc"; do
+            if [ -f "$f" ]; then
+              grep -v '_authToken' "$f" > "${f}.clean" || true
+              mv "${f}.clean" "$f"
+            fi
+          done
+      - name: Ensure npm >= 11.5.0 for OIDC Trusted Publishing
+        if: github.event_name == 'release'
+        run: |
+          npm install -g npm@11
+          node -e '
+            const v = require("node:child_process").execSync("npm --version", { encoding: "utf8" }).trim();
+            const [maj, min] = v.split(".").map(Number);
+            if (maj < 11 || (maj === 11 && min < 5)) {
+              console.error("npm >= 11.5.0 required for OIDC publish, got", v);
+              process.exit(1);
+            }
+          '
       - name: Publish to npm via Trusted Publishing (OIDC)
         if: github.event_name == 'release'
-        run: npm publish --provenance --access public
+        run: |
+          PKG_NAME=$(node -p "require('./package.json').name")
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          if npm view "${PKG_NAME}@${PKG_VERSION}" version >/dev/null 2>&1; then
+            echo "${PKG_NAME}@${PKG_VERSION} is already published — skipping"
+          else
+            npm publish --provenance --access public
+          fi

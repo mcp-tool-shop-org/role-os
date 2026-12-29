@@ -12,28 +12,68 @@
  * Interventions: reroute, split, escalate, retry, block, reopen
  */
 
-import { existsSync, mkdirSync, writeFileSync, readFileSync, readdirSync, renameSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { join, resolve, relative, isAbsolute } from "node:path";
 import { decideEntry } from "./entry.mjs";
 import { getMission } from "./mission.mjs";
-import { TEAM_PACKS, getPack, getPackRoles } from "./packs.mjs";
+import { getPack, getPackRoles } from "./packs.mjs";
 import { ROLE_CATALOG } from "./route.mjs";
 import { ROLE_ARTIFACT_CONTRACTS, getHandoffContract } from "./artifacts.mjs";
-import { buildSwarmSteps, buildDynamicSteps, runCompletionGates } from "./mission-run.mjs";
+import { buildSwarmSteps, buildDynamicSteps, runCompletionGates, runCompletionGatesAsync } from "./mission-run.mjs";
 import { isValidStepTransition } from "./state-machine.mjs";
 import { retrieveForDispatch, isKnowledgeConfigured } from "./knowledge/index.mjs";
 import { readOutcomes, recordRunOutcome } from "./calibration.mjs";
+import { atomicWriteFile } from "./fs-utils.mjs";
+import { syncActiveRole } from "./hooks.mjs";
 
 // ── Run directory ────────────────────────────────────────────────────────────
 
 const RUNS_DIR = ".claude/runs";
+const RUN_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
+
+/**
+ * Validate a run ID against strict filesystem-safe allowlist (prevents path traversal).
+ * @param {string} id
+ * @returns {string}
+ */
+export function assertValidRunId(id) {
+  if (typeof id !== "string" || !RUN_ID_RE.test(id)) {
+    const err = new Error(`Invalid run ID: ${JSON.stringify(id)}`);
+    err.exitCode = 1;
+    err.code = "INVALID_RUN_ID";
+    err.hint = "Run IDs must start with an alphanumeric character and contain only letters, digits, hyphens, and underscores.";
+    throw err;
+  }
+  return id;
+}
 
 function runsDir(cwd) {
   return join(cwd, RUNS_DIR);
 }
 
+/**
+ * Resolve a run file path and verify canonical containment inside `.claude/runs`.
+ * @param {string} cwd
+ * @param {string} id
+ * @returns {string}
+ */
+export function resolveContainedRunPath(cwd, id) {
+  assertValidRunId(id);
+  const dir = resolve(runsDir(cwd));
+  const target = resolve(dir, `${id}.json`);
+  const rel = relative(dir, target);
+  if (!rel || rel.startsWith("..") || isAbsolute(rel) || rel.includes("/") || rel.includes("\\")) {
+    const err = new Error(`Run ID escapes runs directory: ${JSON.stringify(id)}`);
+    err.exitCode = 1;
+    err.code = "INVALID_RUN_ID";
+    err.hint = "Run IDs must not traverse outside .claude/runs.";
+    throw err;
+  }
+  return target;
+}
+
 function runPath(cwd, id) {
-  return join(runsDir(cwd), `${id}.json`);
+  return resolveContainedRunPath(cwd, id);
 }
 
 // ── Run statuses ─────────────────────────────────────────────────────────────
@@ -145,7 +185,7 @@ export async function createPersistentRun(taskDescription, cwd, opts = {}) {
           taskText: taskDescription.trim(),
         });
         knowledge = { retrieval_bundle: result.bundle, status: result.status };
-      } catch (e) {
+      } catch (_e) {
         // Retrieval failure is non-fatal — run proceeds without knowledge
         knowledge = null;
       }
@@ -244,7 +284,7 @@ function buildPackSteps(packKey) {
   });
 }
 
-function buildFreeRoutingSteps(taskDescription) {
+function buildFreeRoutingSteps(_taskDescription) {
   // Free routing gets a minimal 3-step chain:
   // 1. Analysis (best-fit role from catalog)
   // 2. Execution (operator decides)
@@ -354,22 +394,19 @@ export function startNext(run, cwd) {
   run.status = "running";
 
   saveRun(cwd, run);
+  syncActiveRole(cwd, {
+    activeRole: next.role,
+    activePack: run.packKey || run.missionKey || null,
+    runId: run.id,
+  });
   return next;
 }
 
 /**
- * Complete the current active step.
- * @param {PersistentRun} run
- * @param {string} artifact
- * @param {string} [note]
- * @param {string} cwd
- * @returns {RunStep}
+ * Shared finalization after completion gates succeed.
  */
-export function completeCurrentStep(run, artifact, note, cwd) {
-  const active = run.steps.find(s => s.status === "active");
-  if (!active) throw new Error("No active step to complete");
-
-  const { validation, buildGateResult, exitConditionResult } = runCompletionGates(active, artifact, cwd, run);
+function finalizeCompletedStep(run, active, artifact, note, cwd, gates) {
+  const { validation, buildGateResult, exitConditionResult } = gates;
   active.artifactValidation = validation;
   if (buildGateResult) active.buildGateResult = buildGateResult;
   if (exitConditionResult && !exitConditionResult.skipped) {
@@ -391,8 +428,46 @@ export function completeCurrentStep(run, artifact, note, cwd) {
   }
 
   saveRun(cwd, run);
+  syncActiveRole(cwd, {
+    activeRole: null,
+    activePack: allDone ? null : (run.packKey || run.missionKey || null),
+    runId: allDone ? null : run.id,
+  });
   recordRunOutcome(run, cwd);
   return active;
+}
+
+/**
+ * Complete the current active step.
+ * @param {PersistentRun} run
+ * @param {string} artifact
+ * @param {string} [note]
+ * @param {string} cwd
+ * @returns {RunStep}
+ */
+export function completeCurrentStep(run, artifact, note, cwd) {
+  const active = run.steps.find(s => s.status === "active");
+  if (!active) throw new Error("No active step to complete");
+
+  const gates = runCompletionGates(active, artifact, cwd, run);
+  return finalizeCompletedStep(run, active, artifact, note, cwd, gates);
+}
+
+/**
+ * Async version of `completeCurrentStep`: runs build gates concurrently via
+ * `runCompletionGatesAsync` / `enforceBuildGateAsync`.
+ * @param {PersistentRun} run
+ * @param {string} artifact
+ * @param {string} [note]
+ * @param {string} cwd
+ * @returns {Promise<RunStep>}
+ */
+export async function completeCurrentStepAsync(run, artifact, note, cwd) {
+  const active = run.steps.find(s => s.status === "active");
+  if (!active) throw new Error("No active step to complete");
+
+  const gates = await runCompletionGatesAsync(active, artifact, cwd, run);
+  return finalizeCompletedStep(run, active, artifact, note, cwd, gates);
 }
 
 /**
@@ -429,6 +504,7 @@ export function failCurrentStep(run, status, reason, cwd) {
   run.completedAt = new Date().toISOString();
 
   saveRun(cwd, run);
+  syncActiveRole(cwd, { activeRole: null, activePack: null, runId: null });
   recordRunOutcome(run, cwd);
   return active;
 }
@@ -443,6 +519,11 @@ export function pauseRun(run, cwd) {
   run.status = "paused";
   run.pausedAt = new Date().toISOString();
   saveRun(cwd, run);
+  syncActiveRole(cwd, {
+    activeRole: null,
+    activePack: run.packKey || run.missionKey || null,
+    runId: run.id,
+  });
 }
 
 /**
@@ -462,6 +543,11 @@ export function resumeRun(run, cwd) {
     run.status = "running";
     run.pausedAt = null;
     saveRun(cwd, run);
+    syncActiveRole(cwd, {
+      activeRole: active.role,
+      activePack: run.packKey || run.missionKey || null,
+      runId: run.id,
+    });
     return active;
   }
 
@@ -474,6 +560,11 @@ export function resumeRun(run, cwd) {
     next.startedAt = new Date().toISOString();
   }
   saveRun(cwd, run);
+  syncActiveRole(cwd, {
+    activeRole: next ? next.role : null,
+    activePack: run.packKey || run.missionKey || null,
+    runId: run.id,
+  });
   return next || null;
 }
 
@@ -990,17 +1081,13 @@ export function formatReport(report) {
 // ── Persistence ──────────────────────────────────────────────────────────────
 
 /**
- * Save a run to disk.
+ * Save a run to disk atomically after validating run ID containment.
  * @param {string} cwd
  * @param {PersistentRun} run
  */
 export function saveRun(cwd, run) {
-  const dir = runsDir(cwd);
-  mkdirSync(dir, { recursive: true });
-  const target = runPath(cwd, run.id);
-  const tmp = target + ".tmp";
-  writeFileSync(tmp, JSON.stringify(run, null, 2));
-  renameSync(tmp, target);
+  const target = runPath(cwd, run?.id);
+  atomicWriteFile(target, JSON.stringify(run, null, 2));
 }
 
 /**
@@ -1026,6 +1113,7 @@ export function loadRun(cwd, id) {
 
 /**
  * List all runs in the working directory.
+ * Skips files whose embedded `run.id` is invalid or does not match the filename stem.
  * @param {string} cwd
  * @returns {Array<{id: string, task: string, status: string, level: string, missionKey: string|null, createdAt: string}>}
  */
@@ -1037,7 +1125,12 @@ export function listRuns(cwd) {
     .filter(f => f.endsWith(".json"))
     .map(f => {
       try {
+        const stem = f.slice(0, -5);
+        assertValidRunId(stem);
         const run = JSON.parse(readFileSync(join(dir, f), "utf-8"));
+        if (!run || typeof run !== "object") return null;
+        assertValidRunId(run.id);
+        if (run.id !== stem) return null;
         return {
           id: run.id,
           task: run.taskDescription,
@@ -1054,6 +1147,7 @@ export function listRuns(cwd) {
 
 /**
  * Find the most recent active (running/paused/planning) run.
+ * Skips files whose embedded `run.id` is invalid or does not match the filename stem.
  * @param {string} cwd
  * @returns {PersistentRun|null}
  */
@@ -1067,11 +1161,16 @@ export function findActiveRun(cwd) {
 
   for (const f of files) {
     try {
+      const stem = f.slice(0, -5);
+      assertValidRunId(stem);
       const run = JSON.parse(readFileSync(join(dir, f), "utf-8"));
+      if (!run || typeof run !== "object") continue;
+      assertValidRunId(run.id);
+      if (run.id !== stem) continue;
       if (["running", "paused", "planning", "failed", "partial"].includes(run.status)) {
         return run;
       }
-    } catch { /* skip corrupt files */ }
+    } catch { /* skip corrupt or mismatched files */ }
   }
 
   return null;

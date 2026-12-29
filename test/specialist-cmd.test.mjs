@@ -8,7 +8,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { execSync, execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
@@ -157,7 +157,7 @@ describe("roleos specialist list", () => {
       const out = run(paths, "list");
       assert.match(out, /Verifier/);
       assert.match(out, /\* v2-l2/);
-      assert.match(out, /  v1-l1/);
+      assert.match(out, / {2}v1-l1/);
     } finally { cleanup(); }
   });
 });

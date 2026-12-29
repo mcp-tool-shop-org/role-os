@@ -196,4 +196,16 @@ describe('Crew Dossier landmarks, headings, focus & ARIA (e6556718)', () => {
     assert.equal(themeAttrs.get('aria-label'), 'Switch to dark theme');
     assert.equal(focused, 'themeBtn');
   });
+
+  it('scales radar chart responsively, wraps/stacks gauges, and adds sticky header scroll offsets (b76de64d)', () => {
+    assert.match(HTML, /\.radar\{[^}]*width:100%;[^}]*max-width:300px;[^}]*height:auto;[^}]*aspect-ratio:1\/1/);
+    assert.match(HTML, /viewBox="0 0 \$\{W\} \$\{H\}"/);
+    assert.match(HTML, /\.gauges\{[^}]*flex-wrap:wrap/);
+    assert.match(HTML, /\.gauge\{[^}]*min-width:0/);
+    assert.match(HTML, /@media\s*\(max-width:680px\)\{[^\n]*\.gauges\{flex-direction:column\}/);
+    assert.match(HTML, /html\{scroll-padding-top:64px\}/);
+    assert.match(HTML, /#app,#detail-heading\{scroll-margin-top:64px\}/);
+    assert.match(HTML, /\.tile\{[^}]*scroll-margin-top:64px/);
+    assert.match(HTML, /\.back-btn\{[^}]*scroll-margin-top:64px/);
+  });
 });

@@ -18,20 +18,17 @@ import assert from "node:assert/strict";
 import {
   validateRequest,
   resolveFrame,
-  validateScoutFinding,
   validateNormalizedFindingSet,
   validateSynthesisReport,
   validateExpandedConcept,
   validateJudgeReport,
   validateBrainstormResult,
-  validateEvidencePair,
   VALID_STATEMENT_KINDS,
 } from "../src/brainstorm.mjs";
 
 import {
   validateRoleNativeOutput,
   validateRoleBoundary,
-  validateClaimKinds,
   validateAtomProvenance,
   translateToAtoms,
   filterChallenges,
@@ -39,17 +36,12 @@ import {
   validateRebuttalEdge,
   canChallenge,
   partitionBrief,
-  INPUT_PARTITIONS,
-  CROSS_EXAM_PERMISSIONS,
-  ANALYST_ROLES,
 } from "../src/brainstorm-roles.mjs";
 
 import {
   validateRenderedText,
   validateRenderFormat,
   generateDebateTranscript,
-  RENDERER_LEXICAL_BANS,
-  RENDER_SCHEMAS,
 } from "../src/brainstorm-render.mjs";
 
 // ── Golden Run Topic ─────────────────────────────────────────────────────────
@@ -84,7 +76,7 @@ describe("Golden Run — Phase 1: Frame", () => {
   });
 
   it("resolves to v0.3 pipeline with 4 analysts + contrarian", () => {
-    const { request, scoutRoster, expanderRoster, executionPlan } = resolveFrame(GOLDEN_TOPIC);
+    const { scoutRoster, expanderRoster, executionPlan } = resolveFrame(GOLDEN_TOPIC);
     assert.equal(executionPlan.roleMode, "v03");
     assert.equal(scoutRoster.length, 4);
     assert.ok(executionPlan.includeContrarian);
@@ -298,7 +290,7 @@ describe("Golden Run — Phase 3: Normalize", () => {
   it("builds valid NormalizedFindingSet from atoms", () => {
     assert.ok(allAtoms.length > 0, "atom pool must be non-empty (vacuous-pass guard)");
     const findingSet = {
-      atoms: allAtoms.map((a, i) => ({
+      atoms: allAtoms.map((a) => ({
         id: a.id,
         statement: a.text,
         kind: VALID_STATEMENT_KINDS.includes(a.claim_kind) ? a.claim_kind : "claim",
@@ -936,7 +928,7 @@ describe("Golden Run — Trace Links (Rendered → Truth)", () => {
   };
 
   // Cross-Exam traces: challenge targets → truth atom IDs (tested separately)
-  const CROSS_EXAM_TRACE_MAP = {
+  const _CROSS_EXAM_TRACE_MAP = {
     "atom-context-analyst-8": "atom-context-analyst-8",
     "atom-positioning-analyst-5": "atom-positioning-analyst-5",
     "atom-user-value-analyst-6": "atom-user-value-analyst-6",

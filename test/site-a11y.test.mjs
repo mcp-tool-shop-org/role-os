@@ -81,15 +81,61 @@ describe('Starlight site contrast & theme tokens (bd1f0a85, 80c6ea37)', () => {
   });
 });
 
-describe('Site dependencies & CI governance (d09f884f, 460a1518)', () => {
-  it('upgrades @mcptoolshop/site-theme without downgrading Astro or Starlight', () => {
-    const themeVer = SITE_PKG.dependencies['@mcptoolshop/site-theme'];
-    assert.match(themeVer, /^\^?2\.(?:[4-9]|\d{2,})\./, `Expected @mcptoolshop/site-theme >=2.4.x, got ${themeVer}`);
-    assert.match(SITE_PKG.dependencies.astro, /^\^7\./);
-    assert.match(SITE_PKG.dependencies['@astrojs/starlight'], /^\^0\.42\./);
+function parseSemver(spec) {
+  const m = String(spec || '').trim().match(/(\d+)\.(\d+)\.(\d+)/);
+  if (!m) return null;
+  return [Number(m[1]), Number(m[2]), Number(m[3])];
+}
+
+function semverAtLeast(actual, minimum) {
+  const a = parseSemver(actual);
+  const b = parseSemver(minimum);
+  if (!a || !b) return false;
+  for (let i = 0; i < 3; i++) {
+    if (a[i] !== b[i]) return a[i] > b[i];
+  }
+  return true;
+}
+
+describe('Site dependencies & CI governance (d09f884f, 460a1518, 09fec814)', () => {
+  it('semverAtLeast accepts higher minor/patch bumps and rejects downgrades', () => {
+    assert.equal(semverAtLeast('^0.42.1', '0.42.1'), true);
+    assert.equal(semverAtLeast('^0.42.5', '0.42.1'), true);
+    assert.equal(semverAtLeast('^0.43.0', '0.42.1'), true);
+    assert.equal(semverAtLeast('^1.0.0', '0.42.1'), true);
+    assert.equal(semverAtLeast('^0.42.0', '0.42.1'), false);
+    assert.equal(semverAtLeast('^0.41.9', '0.42.1'), false);
+    assert.equal(semverAtLeast('invalid', '0.42.1'), false);
+  });
+
+  it('enforces minimum semver floors for site dependencies and security overrides without locking minors', () => {
+    const minDeps = {
+      '@mcptoolshop/site-theme': '2.4.1',
+      astro: '7.3.3',
+      '@astrojs/starlight': '0.42.1',
+      tailwindcss: '4.2.0',
+      '@tailwindcss/vite': '4.2.0',
+    };
+    for (const [pkg, minVer] of Object.entries(minDeps)) {
+      const actual = SITE_PKG.dependencies[pkg];
+      assert.ok(
+        semverAtLeast(actual, minVer),
+        `Expected ${pkg} >= ${minVer}, got ${actual}`,
+      );
+    }
     assert.ok(SITE_PKG.overrides, 'Expected targeted overrides in site/package.json');
-    for (const pkg of ['postcss-selector-parser', 'css-what', 'domutils', 'semver']) {
-      assert.ok(SITE_PKG.overrides[pkg], `Expected override for ${pkg}`);
+    const minOverrides = {
+      'postcss-selector-parser': '7.2.1',
+      'css-what': '8.1.0',
+      domutils: '4.1.2',
+      semver: '7.8.6',
+    };
+    for (const [pkg, minVer] of Object.entries(minOverrides)) {
+      const actual = SITE_PKG.overrides[pkg];
+      assert.ok(
+        semverAtLeast(actual, minVer),
+        `Expected override ${pkg} >= ${minVer}, got ${actual}`,
+      );
     }
   });
 
@@ -99,11 +145,14 @@ describe('Site dependencies & CI governance (d09f884f, 460a1518)', () => {
     assert.match(CI_YML, /npm --prefix site audit --audit-level=moderate/);
   });
 
-  it('enables Dependabot PRs and weekly grouped minor/patch updates', () => {
+  it('enables Dependabot PRs, weekly grouped minor/patch updates, and coupled ecosystem groups', () => {
     assert.doesNotMatch(DEPENDABOT_YML, /open-pull-requests-limit:\s*0\b/);
     const limits = DEPENDABOT_YML.match(/open-pull-requests-limit:\s*5\b/g) || [];
     assert.equal(limits.length, 3, 'Expected open-pull-requests-limit: 5 for all 3 ecosystems');
     const groups = DEPENDABOT_YML.match(/minor-and-patch:/g) || [];
     assert.equal(groups.length, 3, 'Expected grouped minor-and-patch updates for all 3 ecosystems');
+    assert.match(DEPENDABOT_YML, /\bastro:/);
+    assert.match(DEPENDABOT_YML, /\btailwindcss:/);
+    assert.match(DEPENDABOT_YML, /\beslint:/);
   });
 });

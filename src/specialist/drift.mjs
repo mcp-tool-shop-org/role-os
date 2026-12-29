@@ -35,12 +35,14 @@ export const DRIFT_DEFAULTS = {
 // ── numerics: regularized incomplete gamma → chi-square survival ────────────────────────────────
 
 function gammaln(xx) {
+  // eslint-disable-next-line no-loss-of-precision
   const cof = [76.18009172947146, -86.50532032941677, 24.01409824083091,
     -1.231739572450155, 0.1208650973866179e-2, -0.5395239384953e-5];
   let x = xx, y = xx, tmp = x + 5.5;
   tmp -= (x + 0.5) * Math.log(tmp);
   let ser = 1.000000000190015;
   for (let j = 0; j < 6; j++) { y += 1; ser += cof[j] / y; }
+  // eslint-disable-next-line no-loss-of-precision
   return -tmp + Math.log(2.5066282746310005 * ser / x);
 }
 

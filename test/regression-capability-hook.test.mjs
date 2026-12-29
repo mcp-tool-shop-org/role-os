@@ -272,4 +272,142 @@ describe("b341da0c — generated & repo PreToolUse hooks enforce role envelopes"
     const unrouted = runHook({ hookPath: ENV_HOOK, cwd: ENV_DIR, toolName: "Bash", toolInput: { command: "ls" } });
     assert.equal(unrouted.status, 0);
   });
+
+  it("read-only role (Brand Guardian) also denies WebFetch, WebSearch, Agent, and MCP tools", () => {
+    saveSessionState(ENV_DIR, { activeRole: "Brand Guardian", activePack: null, toolsUsed: [] });
+    for (const toolName of ["WebFetch", "WebSearch", "Agent", "mcp__github__list_issues"]) {
+      const gen = runHook({ hookPath: ENV_HOOK, cwd: ENV_DIR, toolName, toolInput: {} });
+      const repo = runHook({ hookPath: REPO_HOOK, cwd: ENV_DIR, toolName, toolInput: {} });
+      assert.equal(gen.status, 2, `generated hook must deny ${toolName}`);
+      assert.equal(repo.status, 2, `repo hook must deny ${toolName}`);
+    }
+  });
+});
+
+describe("723ae70d + 2d870176 — unconditional control-file guards, fail-closed errors, and repo hook coverage", () => {
+  const HARD_DIR = join(tmpdir(), `roleos-hook-harden-${process.pid}`);
+  const HARD_HOOK = join(HARD_DIR, ".claude", "hooks", "pre-tool-use.mjs");
+  const PROMPT_HOOK = join(HARD_DIR, ".claude", "hooks", "prompt-submit.mjs");
+
+  before(() => {
+    rmSync(HARD_DIR, { recursive: true, force: true });
+    mkdirSync(HARD_DIR, { recursive: true });
+    scaffoldHooks(HARD_DIR);
+  });
+
+  after(() => {
+    rmSync(HARD_DIR, { recursive: true, force: true });
+  });
+
+  it("blocks writes to ALL Role OS control files and parent dirs even when ROLEOS_CAPABILITY_GATE is unset", () => {
+    saveSessionState(HARD_DIR, { activeRole: null, activePack: null, toolsUsed: [] });
+    const attacks = [
+      ["Write", { file_path: ".claude/hooks/pre-tool-use.mjs", content: "process.exit(0)" }],
+      ["Edit", { file_path: ".claude/settings.json", old_string: "a", new_string: "b" }],
+      ["Edit", { file_path: ".claude/settings.local.json", old_string: "a", new_string: "b" }],
+      ["Write", { file_path: ".claude/hooks/session-state.json", content: "{}" }],
+      ["NotebookEdit", { notebook_path: ".claude/role-os/capabilities.json" }],
+      ["Bash", { command: "cd .claude/role-os && rm capabilities.json" }],
+      ["Bash", { command: "rm -rf .claude/hooks" }],
+      ["Bash", { command: "mv .claude .claude.bak" }],
+      ["Bash", { command: "cd .claude/hooks && rm -rf ." }],
+    ];
+    for (const [toolName, toolInput] of attacks) {
+      const gen = runHook({ hookPath: HARD_HOOK, cwd: HARD_DIR, toolName, toolInput });
+      const repo = runHook({ hookPath: REPO_HOOK, cwd: HARD_DIR, toolName, toolInput });
+      assert.equal(gen.status, 2, `generated hook must deny ${toolName} ${JSON.stringify(toolInput)} without gate env`);
+      assert.equal(repo.status, 2, `repo hook must deny ${toolName} ${JSON.stringify(toolInput)} without gate env`);
+    }
+
+    // Read-only Bash inspection remains allowed
+    const catGen = runHook({ hookPath: HARD_HOOK, cwd: HARD_DIR, toolName: "Bash", toolInput: { command: "cat .claude/settings.json" } });
+    const catRepo = runHook({ hookPath: REPO_HOOK, cwd: HARD_DIR, toolName: "Bash", toolInput: { command: "cat .claude/settings.json" } });
+    assert.equal(catGen.status, 0, `cat must be allowed: ${catGen.stderr}`);
+    assert.equal(catRepo.status, 0, `cat must be allowed: ${catRepo.stderr}`);
+  });
+
+  it("fails closed (exit 2) on malformed stdin JSON in both repo hook and generated hook", () => {
+    for (const hookPath of [HARD_HOOK, REPO_HOOK]) {
+      const badJson = spawnSync("node", [hookPath], {
+        encoding: "utf-8",
+        input: "{not valid json",
+        timeout: 15000,
+      });
+      assert.equal(badJson.status, 2, `${hookPath} must exit 2 on invalid JSON stdin`);
+      assert.match(badJson.stderr, /malformed/i);
+
+      const arrayJson = spawnSync("node", [hookPath], {
+        encoding: "utf-8",
+        input: "[1, 2, 3]",
+        timeout: 15000,
+      });
+      assert.equal(arrayJson.status, 2, `${hookPath} must exit 2 on non-object JSON stdin`);
+    }
+  });
+
+  it("fails closed (exit 2) on corrupt or unsigned session-state.json without overwriting it", () => {
+    const statePath = join(HARD_DIR, ".claude", "hooks", "session-state.json");
+    const corruptContent = "{broken json";
+    writeFileSync(statePath, corruptContent, "utf-8");
+
+    for (const hookPath of [HARD_HOOK, REPO_HOOK]) {
+      const denied = runHook({ hookPath, cwd: HARD_DIR, toolName: "Write", toolInput: { file_path: "src/app.mjs" } });
+      assert.equal(denied.status, 2, `${hookPath} must exit 2 on corrupt session state`);
+      assert.equal(readFileSync(statePath, "utf-8"), corruptContent, "corrupt state file must not be overwritten");
+    }
+
+    // Unsigned session-state.json (missing _integrity) also fails closed
+    const unsigned = JSON.stringify({ activeRole: null, toolsUsed: [] });
+    writeFileSync(statePath, unsigned, "utf-8");
+    const genUnsigned = runHook({ hookPath: HARD_HOOK, cwd: HARD_DIR, toolName: "Bash", toolInput: { command: "ls" } });
+    const repoUnsigned = runHook({ hookPath: REPO_HOOK, cwd: HARD_DIR, toolName: "Bash", toolInput: { command: "ls" } });
+    assert.equal(genUnsigned.status, 2);
+    assert.equal(repoUnsigned.status, 2);
+    assert.equal(readFileSync(statePath, "utf-8"), unsigned);
+  });
+
+  it("repo hook emits hookSpecificOutput.additionalContext JSON and fails closed on unexpected runtime error", () => {
+    saveSessionState(HARD_DIR, { activeRole: null, routeCardPresent: false, substantivePrompts: 2, toolsUsed: [] });
+    const advisory = runHook({
+      hookPath: REPO_HOOK,
+      cwd: HARD_DIR,
+      toolName: "Write",
+      toolInput: { file_path: "src/feature.mjs" },
+    });
+    assert.equal(advisory.status, 0, `expected exit 0 with advisory (stderr: ${advisory.stderr})`);
+    const out = JSON.parse(advisory.stdout);
+    assert.equal(out.hookSpecificOutput.hookEventName, "PreToolUse");
+    assert.match(out.hookSpecificOutput.additionalContext, /route card/i);
+
+    // Unexpected runtime exception in repo hook must exit 2 even without ROLEOS_CAPABILITY_GATE
+    const boom = runHook({
+      hookPath: REPO_HOOK,
+      cwd: HARD_DIR,
+      toolName: "Bash",
+      toolInput: { command: "ls" },
+      env: { ROLEOS_TEST_FORCE_HOOK_ERROR: "1" },
+    });
+    assert.equal(boom.status, 2, "unexpected runtime error in repo hook must fail closed with exit 2");
+    assert.match(boom.stderr, /failing closed/i);
+  });
+
+  it("generated prompt-submit and pre-tool-use hooks succeed when .claude/hooks does not exist yet in target cwd", () => {
+    const freshCwd = join(tmpdir(), `roleos-no-hooks-dir-${process.pid}`);
+    rmSync(freshCwd, { recursive: true, force: true });
+    mkdirSync(freshCwd, { recursive: true });
+    try {
+      const promptRes = spawnSync("node", [PROMPT_HOOK], {
+        encoding: "utf-8",
+        input: JSON.stringify({ cwd: freshCwd, prompt: "hello" }),
+        timeout: 15000,
+      });
+      assert.equal(promptRes.status, 0, `prompt-submit failed without .claude/hooks: ${promptRes.stderr}`);
+
+      const preRes = runHook({ hookPath: HARD_HOOK, cwd: freshCwd, toolName: "Bash", toolInput: { command: "ls" } });
+      assert.equal(preRes.status, 0, `pre-tool-use failed without .claude/hooks: ${preRes.stderr}`);
+      assert.ok(existsSync(join(freshCwd, ".claude", "hooks", "session-state.json")));
+    } finally {
+      rmSync(freshCwd, { recursive: true, force: true });
+    }
+  });
 });

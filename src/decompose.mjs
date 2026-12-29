@@ -9,8 +9,6 @@
  * research + product framing, security + treatment).
  */
 
-import { suggestPack } from "./packs.mjs";
-
 // ── Subtask categories ────────────────────────────────────────────────────────
 
 const SUBTASK_CATEGORIES = {

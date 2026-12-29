@@ -5,9 +5,15 @@ import {
   updateStepState,
   getChainStatus,
   generateEscalationPacket,
+  saveManifest,
+  loadManifest,
   TOOL_PROFILES,
   EXEC_STATES,
 } from "../src/dispatch.mjs";
+import { getSessionState } from "../src/hooks.mjs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { ROLE_CATALOG } from "../src/route.mjs";
 
 function makeChainRoles(...roleNames) {
@@ -297,6 +303,51 @@ describe("execution states", () => {
     const critical = ["queued", "running", "blocked", "completed", "failed"];
     for (const state of critical) {
       assert.ok(EXEC_STATES.includes(state), `Missing state: ${state}`);
+    }
+  });
+
+  it("rejects traversal manifest.runId in saveManifest (0fc1f802) and syncs activeRole in updateStepState (723ae70d)", () => {
+    const dir = mkdtempSync(join(tmpdir(), "roleos-dispatch-sec-"));
+    try {
+      const chain = makeChainRoles("Brand Guardian", "Backend Engineer");
+      const manifest = buildDispatchManifest({
+        packetFile: "test.md",
+        packetContent: SAMPLE_PACKET,
+        chainRoles: chain,
+        cwd: dir,
+      });
+
+      // Path traversal runId rejected before write
+      assert.throws(
+        () => saveManifest({ ...manifest, runId: "../evil" }, dir),
+        (err) => err.code === "INVALID_RUN_ID" && err.exitCode === 1,
+      );
+
+      // Valid manifest saves and reloads cleanly; corrupt manifest throws MANIFEST_UNREADABLE
+      const savedPath = saveManifest(manifest, dir);
+      assert.ok(savedPath.endsWith(`${manifest.runId}.dispatch.json`));
+      const reloaded = loadManifest(savedPath);
+      assert.equal(reloaded.runId, manifest.runId);
+
+      const corruptPath = join(dir, "corrupt.dispatch.json");
+      writeFileSync(corruptPath, "{broken", "utf-8");
+      assert.throws(
+        () => loadManifest(corruptPath),
+        (err) => err.code === "MANIFEST_UNREADABLE" && err.exitCode === 1,
+      );
+
+      // Concurrent running steps: completing step 0 hands activeRole to still-running step 1;
+      // failing step 1 clears activeRole to null.
+      updateStepState(manifest, 0, "running");
+      assert.equal(getSessionState(dir).activeRole, "Brand Guardian");
+      updateStepState(manifest, 1, "running");
+      assert.equal(getSessionState(dir).activeRole, "Backend Engineer");
+      updateStepState(manifest, 0, "completed");
+      assert.equal(getSessionState(dir).activeRole, "Backend Engineer");
+      updateStepState(manifest, 1, "failed");
+      assert.equal(getSessionState(dir).activeRole, null);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

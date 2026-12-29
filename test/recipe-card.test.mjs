@@ -170,7 +170,7 @@ describe("registry carries recipe_card", () => {
     id: "v1", adapter_id: "a", base_model: "Qwen/Qwen3-7B", gate_threshold: 0.7, certified_level: "L1",
     exam_hash: "abc", field_audit_window: 100, created_at: "2026-10-08T00:00:00Z", ...over,
   });
-  const reg = (v) => ({ schema: REGISTRY_SCHEMA, specialists: [{ role: "Auditor", backend_url: "http://x", fallback: "claude", workload_quota: 0.5, active_version: "v1", versions: [v] }] });
+  const reg = (v) => ({ schema: REGISTRY_SCHEMA, specialists: [{ role: "Auditor", backend_url: "http://127.0.0.1:8000", fallback: "claude", workload_quota: 0.5, active_version: "v1", versions: [v] }] });
 
   it("accepts a valid pointer and versions without one", () => {
     assert.equal(validateRegistry(reg(version())).ok, true);

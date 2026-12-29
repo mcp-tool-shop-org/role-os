@@ -12,8 +12,8 @@
  * and never forces work through the wrong abstraction.
  */
 
-import { suggestMission, getMission, MISSIONS } from "./mission.mjs";
-import { suggestPack, getPack, checkPackMismatch, TEAM_PACKS } from "./packs.mjs";
+import { suggestMission, getMission } from "./mission.mjs";
+import { suggestPack, TEAM_PACKS } from "./packs.mjs";
 import { detectComposite } from "./decompose.mjs";
 import { ROLE_CATALOG } from "./route.mjs";
 

@@ -2,7 +2,6 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   getRoleContract,
-  buildClusterTrials,
   evaluateTrialOutput,
   formatTrialReport,
   PRODUCT_CLUSTER_TRIALS,

@@ -13,12 +13,15 @@
  * 5. Closes chains to final completion
  */
 
-import { existsSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve, relative, isAbsolute } from "node:path";
 import { resolveBlocked, resolveRejected } from "./escalation.mjs";
 import { TOOL_PROFILES } from "./tool-profiles.mjs";
 import { renderKnowledgeBlock, knowledgeManifestSummary } from "./knowledge/render-knowledge-block.mjs";
 import { renderDossierBlock } from "./dossier-block.mjs";
+import { assertValidRunId } from "./run.mjs";
+import { syncActiveRole } from "./hooks.mjs";
+import { atomicWriteFile } from "./fs-utils.mjs";
 
 // ── Default role config ─────────────────────────────────────────────────────
 
@@ -168,6 +171,24 @@ export function updateStepState(manifest, stepIndex, newState, result = {}) {
     }
   }
 
+  // Synchronize activeRole into signed session state when manifest.cwd exists on disk.
+  if (typeof manifest.cwd === "string" && manifest.cwd && existsSync(manifest.cwd)) {
+    if (newState === "running") {
+      syncActiveRole(manifest.cwd, {
+        activeRole: step.role,
+        activePack: step.pack || null,
+        runId: manifest.runId || null,
+      });
+    } else if (["completed", "failed", "blocked", "interrupted", "needs-review"].includes(newState)) {
+      const otherRunning = manifest.steps.find((s) => s.state === "running");
+      syncActiveRole(manifest.cwd, {
+        activeRole: otherRunning ? otherRunning.role : null,
+        activePack: otherRunning ? (otherRunning.pack || null) : null,
+        runId: otherRunning ? (manifest.runId || null) : null,
+      });
+    }
+  }
+
   return manifest;
 }
 
@@ -246,10 +267,19 @@ export function generateEscalationPacket(step, reason, verdict) {
  * @returns {string} Path to the saved manifest
  */
 export function saveManifest(manifest, outputDir) {
-  mkdirSync(outputDir, { recursive: true });
-  const path = join(outputDir, `${manifest.runId}.dispatch.json`);
-  writeFileSync(path, JSON.stringify(manifest, null, 2));
-  return path;
+  const runId = assertValidRunId(manifest?.runId);
+  const dir = resolve(outputDir);
+  const target = resolve(dir, `${runId}.dispatch.json`);
+  const rel = relative(dir, target);
+  if (!rel || rel.startsWith("..") || isAbsolute(rel) || rel.includes("/") || rel.includes("\\")) {
+    const err = new Error(`Manifest runId escapes output directory: ${JSON.stringify(runId)}`);
+    err.exitCode = 1;
+    err.code = "INVALID_RUN_ID";
+    err.hint = "Manifest runId must not traverse outside the output directory.";
+    throw err;
+  }
+  atomicWriteFile(target, JSON.stringify(manifest, null, 2));
+  return target;
 }
 
 /**

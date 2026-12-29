@@ -1,9 +1,26 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { detectBuildSystem, runBuildGateAsync, enforceBuildGateAsync } from "../src/swarm/build-gate.mjs";
+import {
+  detectBuildSystem,
+  runBuildGate,
+  enforceBuildGate,
+  runBuildGateAsync,
+  enforceBuildGateAsync,
+} from "../src/swarm/build-gate.mjs";
+import {
+  runCompletionGates,
+  runCompletionGatesAsync,
+  completeStepAsync,
+} from "../src/mission-run.mjs";
+import {
+  createPersistentRun,
+  startNext,
+  completeCurrentStep,
+  completeCurrentStepAsync,
+} from "../src/run.mjs";
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -97,19 +114,22 @@ describe("detectBuildSystem", () => {
   });
 });
 
-// ── runBuildGateAsync & enforceBuildGateAsync (2dfb7e4c) ────────────────────
+// ── runBuildGateAsync & enforceBuildGateAsync (2dfb7e4c, 6a3c1bd3) ──────────
 
 describe("runBuildGateAsync & enforceBuildGateAsync", () => {
-  it("runs independent lint, typecheck, and test concurrently via Promise.all", async () => {
+  it("runs independent lint, typecheck, and test concurrently via Promise.all (deterministic overlap proof)", async () => {
     const dir = makeTmpDir();
     try {
-      const sleepCmd = `node -e "setTimeout(() => console.log('ok'), 120)"`;
+      // Each child writes its [start, end] timestamps while sleeping 180ms so we prove
+      // genuine temporal overlap (max(start) < min(end)) regardless of host CPU load.
+      const markerCmd = (name) =>
+        `node -e "const fs=require('node:fs');const s=Date.now();setTimeout(()=>{fs.writeFileSync('${name}.json',JSON.stringify({s,e:Date.now()}));console.log('ok');},180)"`;
       const result = await runBuildGateAsync(dir, {
         buildSystem: {
           type: "node",
-          lintCmd: sleepCmd,
-          typecheckCmd: sleepCmd,
-          testCmd: sleepCmd,
+          lintCmd: markerCmd("lint"),
+          typecheckCmd: markerCmd("typecheck"),
+          testCmd: markerCmd("test"),
         },
       });
       assert.equal(result.pass, true);
@@ -117,7 +137,16 @@ describe("runBuildGateAsync & enforceBuildGateAsync", () => {
       assert.equal(result.lint.status, "pass");
       assert.equal(result.typecheck.status, "pass");
       assert.equal(result.test.status, "pass");
-      assert.ok(result.duration < 340, `expected concurrent execution (<340ms for 3x120ms), got ${result.duration}ms`);
+
+      const intervals = ["lint", "typecheck", "test"].map((n) =>
+        JSON.parse(readFileSync(join(dir, `${n}.json`), "utf-8")),
+      );
+      const maxStart = Math.max(...intervals.map((i) => i.s));
+      const minEnd = Math.min(...intervals.map((i) => i.e));
+      assert.ok(
+        maxStart < minEnd,
+        `expected overlapping concurrent execution (maxStart=${maxStart} < minEnd=${minEnd}), intervals=${JSON.stringify(intervals)}`,
+      );
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -184,6 +213,93 @@ describe("runBuildGateAsync & enforceBuildGateAsync", () => {
       assert.match(res.test.output, /boom/);
 
       await assert.rejects(() => enforceBuildGateAsync(dir, { buildSystem: bs }), /fail/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+// ── Synchronous runBuildGate, enforceBuildGate & >1 MiB output (6a3c1bd3) ───
+
+describe("synchronous runBuildGate, enforceBuildGate, and step completion gates (6a3c1bd3, 2dfb7e4c)", () => {
+  it("passes, fails, rejects vacuous, rejects missing cwd, and handles >1 MiB stdout in sync runStep", () => {
+    const dir = makeTmpDir();
+    try {
+      const passRes = runBuildGate(dir, {
+        buildSystem: {
+          type: "node",
+          lintCmd: `node -e "console.log('ok')"`,
+          typecheckCmd: null,
+          // Emit > 1.2 MiB stdout to prove 16 MiB maxBuffer in sync runStep
+          testCmd: `node -e "process.stdout.write('x'.repeat(1300000))"`,
+        },
+      });
+      assert.equal(passRes.pass, true);
+      assert.equal(passRes.vacuous, false);
+      assert.equal(passRes.test.status, "pass");
+      assert.equal(passRes.test.output.length, 2000);
+
+      const failBs = {
+        type: "node",
+        lintCmd: null,
+        typecheckCmd: null,
+        testCmd: `node -e "console.error('sync-fail'); process.exit(1)"`,
+      };
+      const failRes = runBuildGate(dir, { buildSystem: failBs });
+      assert.equal(failRes.pass, false);
+      assert.match(failRes.test.output, /sync-fail/);
+      assert.throws(() => enforceBuildGate(dir, { buildSystem: failBs }), /fail/);
+
+      const vacBs = { type: "unknown", lintCmd: null, typecheckCmd: null, testCmd: null };
+      assert.throws(() => enforceBuildGate(dir, { buildSystem: vacBs }), /vacuous/);
+      assert.throws(() => enforceBuildGate(""), /no cwd provided/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("enforces buildGate in runCompletionGates, runCompletionGatesAsync, completeStepAsync, completeCurrentStep, and completeCurrentStepAsync", async () => {
+    const dir = makeTmpDir();
+    try {
+      writeFileSync(join(dir, "package.json"), JSON.stringify({
+        scripts: {
+          lint: "node -e \"console.log('lint-ok')\"",
+          test: "node -e \"console.log('test-ok')\"",
+        },
+      }));
+
+      const step = { role: "Backend Engineer", buildGate: true, isGate: false };
+      const syncGates = runCompletionGates(step, "diff.md", dir);
+      assert.equal(syncGates.buildGateResult.pass, true);
+
+      const asyncGates = await runCompletionGatesAsync(step, "diff.md", dir);
+      assert.equal(asyncGates.buildGateResult.pass, true);
+
+      // completeStepAsync with buildGate: true
+      const memRun = {
+        id: "run-bg-1",
+        status: "running",
+        steps: [
+          { index: 0, role: "Backend Engineer", produces: "diff", status: "active", buildGate: true, isGate: false },
+        ],
+      };
+      const completedMem = await completeStepAsync(memRun, "diff.md", "ok", dir);
+      assert.equal(completedMem.status, "completed");
+      assert.equal(completedMem.buildGateResult.pass, true);
+
+      // completeCurrentStep & completeCurrentStepAsync on persistent run with buildGate: true
+      const run1 = await createPersistentRun("fix bug", dir);
+      const s1 = startNext(run1, dir);
+      s1.buildGate = true;
+      const done1 = completeCurrentStep(run1, "fix.md", "sync", dir);
+      assert.equal(done1.buildGateResult.pass, true);
+
+      const s2 = startNext(run1, dir);
+      if (s2) {
+        s2.buildGate = true;
+        const done2 = await completeCurrentStepAsync(run1, "test.md", "async", dir);
+        assert.equal(done2.buildGateResult.pass, true);
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { extractCitations, gateCitations, runCitationGate } from "../src/verify-citations.mjs";
+import { extractCitations, gateCitations, runCitationGate, runCitationGateAsync } from "../src/verify-citations.mjs";
 import { exitCodeFor } from "../src/verify-citations-cmd.mjs";
 
 // ── Fixtures ───────────────────────────────────────────────────────────────────────────────────
@@ -300,5 +300,89 @@ describe("exitCodeFor — the gate's machine contract (blocking-first)", () => {
     assert.equal(exitCodeFor({ pass: false, reason: "no_citations" }), 2);
     assert.equal(exitCodeFor({ pass: false, verdict: "escalate" }), 30);
     assert.equal(exitCodeFor({ pass: false, verdict: "revise" }), 10);
+  });
+});
+
+describe("runCitationGateAsync — concurrent local-panel execution & sync parity (2dfb7e4c)", () => {
+  it("runs local-panel checks via runOffloadPanelAsync and matches synchronous gate receipt fields", async () => {
+    let activeWorkers = 0;
+    let maxConcurrent = 0;
+    const asyncOffloadExec = async () => {
+      activeWorkers += 1;
+      maxConcurrent = Math.max(maxConcurrent, activeWorkers);
+      await new Promise((r) => setTimeout(r, 40));
+      activeWorkers -= 1;
+      return {
+        status: 0,
+        stdout: JSON.stringify({
+          seats: ["seat-a", "seat-b"],
+          verdict: "supported",
+          per_seat: { "seat-a": "supported", "seat-b": "supported" },
+        }),
+        stderr: "",
+      };
+    };
+    const syncOffloadExec = () => ({
+      status: 0,
+      stdout: JSON.stringify({
+        seats: ["seat-a", "seat-b"],
+        verdict: "supported",
+        per_seat: { "seat-a": "supported", "seat-b": "supported" },
+      }),
+      stderr: "",
+    });
+
+    const threeSupported = prismResponse({
+      citation_results: [
+        {
+          citation_id: "c1",
+          identifier: "arXiv:2402.01817",
+          existence: "resolved",
+          finding_match: "supported",
+          verdict: "accept",
+          action: "OK",
+          detail: "supported",
+          supporting_span: "abstract 1",
+        },
+        {
+          citation_id: "c2",
+          identifier: "arXiv:2310.01798",
+          existence: "resolved",
+          finding_match: "supported",
+          verdict: "accept",
+          action: "OK",
+          detail: "supported",
+          supporting_span: "abstract 2",
+        },
+        {
+          citation_id: "c3",
+          identifier: "10.1007/BF00196791",
+          existence: "resolved",
+          finding_match: "supported",
+          verdict: "accept",
+          action: "OK",
+          detail: "supported",
+          supporting_span: "abstract 3",
+        },
+      ],
+    });
+
+    const syncRes = runCitationGate(CLEAN_SAMPLE, {
+      exec: execReturning(threeSupported),
+      localPanel: true,
+      offloadExec: syncOffloadExec,
+    });
+    const asyncRes = await runCitationGateAsync(CLEAN_SAMPLE, {
+      exec: execReturning(threeSupported),
+      localPanel: true,
+      offloadExec: asyncOffloadExec,
+      panelConcurrency: 2,
+    });
+
+    assert.equal(asyncRes.pass, syncRes.pass);
+    assert.equal(asyncRes.verdict, syncRes.verdict);
+    assert.equal(asyncRes.local_panel.checked, syncRes.local_panel.checked);
+    assert.deepEqual(asyncRes.local_panel.seats, syncRes.local_panel.seats);
+    assert.ok(maxConcurrent >= 2, `expected concurrent offload panel execution, got maxConcurrent=${maxConcurrent}`);
   });
 });

@@ -281,6 +281,55 @@ describe("roleos CLI", () => {
     });
   });
 
+  describe("lazy CLI dispatch (2e8c95a8)", () => {
+    it("bin/roleos.mjs contains zero top-level static imports from ../src/", () => {
+      const src = readFileSync(CLI, "utf-8");
+      assert.doesNotMatch(src, /^\s*import\s+[\s\S]*?from\s+["']\.\.\/src\//m);
+    });
+
+    it("resolves all delegated post-verb --help handlers on demand", () => {
+      for (const verb of ["swarm", "audit", "specialist", "recipe", "jury", "calibration"]) {
+        const out = run([verb, "--help"]);
+        assert.ok(out.trim().length > 20, `expected help text for ${verb} --help`);
+      }
+      // Generic per-verb help, help --help, and unknown-verb --help
+      assert.match(run(["run", "--help"]), /roleos run/);
+      assert.match(run(["help", "--help"]), /Usage:/);
+      assert.match(run(["not-a-verb", "--help"]), /Usage:/);
+    });
+
+    it("dispatches core lazy verbs, init claude, doctor, and structured error paths", () => {
+      const verbDir = join(TMP, "lazy-verbs");
+      mkdirSync(verbDir, { recursive: true });
+      try {
+        // init claude (created) + second run (skipped) + --force
+        const initClaude1 = run(["init", "claude"], { cwd: verbDir });
+        assert.match(initClaude1, /Created:/);
+        const initClaude2 = run(["init", "claude"], { cwd: verbDir });
+        assert.match(initClaude2, /Skipped:/);
+
+        // doctor exits 1 on incomplete repo
+        assert.throws(() => run(["doctor"], { cwd: verbDir }));
+
+        // Lightweight read-only verbs via dynamic import
+        assert.match(run(["start", "fix login bug"], { cwd: verbDir }), /Entry|mission|pack|routing/i);
+        assert.match(run(["packs", "list"], { cwd: verbDir }), /feature|bugfix/i);
+        assert.match(run(["artifacts"], { cwd: verbDir }), /Contract|Role/i);
+        assert.match(run(["mission", "list"], { cwd: verbDir }), /Mission|bugfix|dogfood/i);
+        assert.match(run(["crew"], { cwd: verbDir }), /Crew|Role/i);
+        assert.match(run(["calibration"], { cwd: verbDir }), /Calibration|no.*runs|outcomes|recorded/i);
+
+        // Missing-arg USER_ERROR for verify-citations / verify-claims / unknown verb & --debug stack
+        assert.throws(() => run(["verify-citations"], { cwd: verbDir }), /USER_ERROR/);
+        assert.throws(() => run(["verify-claims"], { cwd: verbDir }), /USER_ERROR/);
+        assert.throws(() => run(["totally-unknown-verb"], { cwd: verbDir }), /Unknown command/);
+        assert.throws(() => run(["totally-unknown-verb", "--debug"], { cwd: verbDir }), /Error: Unknown command/);
+      } finally {
+        rmSync(verbDir, { recursive: true, force: true });
+      }
+    });
+  });
+
   describe("init --force", () => {
     it("updates canonical files but protects context/", () => {
       const forceDir = join(TMP, "force-test");

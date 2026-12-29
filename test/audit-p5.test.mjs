@@ -11,7 +11,7 @@
 
 import { describe, it, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, rmSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, existsSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -136,7 +136,7 @@ describe("P5-3: corrupted calibration ledger", () => {
 
 describe("P5-4: assembleChain length", () => {
   it("assembleChain does not crash on large input", async () => {
-    const { assembleChain, scoreRole, MIN_SCORE_THRESHOLD } = await import("../src/route.mjs");
+    const { assembleChain, MIN_SCORE_THRESHOLD } = await import("../src/route.mjs");
 
     // Create a large scored-roles array
     const fakeRoles = Array.from({ length: 50 }, (_, i) => ({

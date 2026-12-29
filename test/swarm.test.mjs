@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { ROLE_CATALOG } from "../src/route.mjs";
 import { TEAM_PACKS, suggestPack } from "../src/packs.mjs";
 import { ROLE_ARTIFACT_CONTRACTS, PACK_HANDOFF_CONTRACTS } from "../src/artifacts.mjs";
-import { MISSIONS, getMission, suggestMission, validateMission } from "../src/mission.mjs";
+import { MISSIONS, suggestMission, validateMission } from "../src/mission.mjs";
 import { createRun } from "../src/mission-run.mjs";
 import { TOOL_PROFILES } from "../src/tool-profiles.mjs";
 

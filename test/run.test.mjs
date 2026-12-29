@@ -1,14 +1,16 @@
 import { describe, it, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, rmSync, existsSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import {
-  createPersistentRun, startNext, completeCurrentStep, failCurrentStep,
+  createPersistentRun, startNext, completeCurrentStep, completeCurrentStepAsync, failCurrentStep,
   pauseRun, resumeRun, reroute, escalate, retry, blockStep, reopenStep,
   getPosition, explainRun, formatNext, generateReport, formatReport,
   saveRun, loadRun, listRuns, findActiveRun, measureFriction,
+  assertValidRunId, resolveContainedRunPath,
 } from "../src/run.mjs";
+import { getSessionState } from "../src/hooks.mjs";
 
 // Scratch dir lives in the OS tmpdir so an interrupted run never litters the repo root.
 const TEST_CWD = join(tmpdir(), `roleos-test-runs-${process.pid}`);
@@ -512,6 +514,62 @@ describe("persistence", () => {
     assert.equal(loaded.steps[0].artifact, "diagnosis.md");
     assert.equal(loaded.steps[1].role, "Frontend Developer");
     assert.equal(loaded.interventions.length, 1);
+  });
+
+  it("rejects path traversal and malformed run IDs in loadRun/saveRun/resolveContainedRunPath (0fc1f802)", () => {
+    const badIds = ["../settings.local", "..\\evil", "a/b", "run\0x", ".hidden", "", "   "];
+    for (const bad of badIds) {
+      assert.throws(() => assertValidRunId(bad), (err) => err.code === "INVALID_RUN_ID" && err.exitCode === 1);
+      assert.throws(() => resolveContainedRunPath(TEST_CWD, bad), (err) => err.code === "INVALID_RUN_ID");
+      assert.throws(() => loadRun(TEST_CWD, bad), (err) => err.code === "INVALID_RUN_ID");
+      assert.throws(() => saveRun(TEST_CWD, { id: bad }), (err) => err.code === "INVALID_RUN_ID");
+    }
+  });
+
+  it("skips run files with mismatched or traversal embedded run.id in listRuns/findActiveRun (0fc1f802)", async () => {
+    const { writeFileSync: wf, mkdirSync: md } = await import("node:fs");
+    const runsDir = join(TEST_CWD, ".claude", "runs");
+    md(runsDir, { recursive: true });
+    wf(join(runsDir, "run-spoofed.json"), JSON.stringify({
+      id: "../settings.local",
+      taskDescription: "spoof",
+      entryLevel: "pack",
+      status: "running",
+      createdAt: "2026-12-29T00:00:00Z",
+      steps: [],
+    }));
+    wf(join(runsDir, "run-mismatch.json"), JSON.stringify({
+      id: "run-other",
+      taskDescription: "mismatch",
+      entryLevel: "pack",
+      status: "running",
+      createdAt: "2026-12-29T00:00:00Z",
+      steps: [],
+    }));
+    assert.deepEqual(listRuns(TEST_CWD), []);
+    assert.equal(findActiveRun(TEST_CWD), null);
+  });
+
+  it("syncs activeRole into signed session state across startNext, pauseRun, resumeRun, completeCurrentStepAsync, and failCurrentStep (723ae70d, 2dfb7e4c)", async () => {
+    const run = await createPersistentRun("fix bug", TEST_CWD);
+    const step0 = startNext(run, TEST_CWD);
+    assert.equal(getSessionState(TEST_CWD).activeRole, step0.role);
+
+    pauseRun(run, TEST_CWD);
+    assert.equal(getSessionState(TEST_CWD).activeRole, null);
+
+    const resumed = resumeRun(run, TEST_CWD);
+    assert.equal(getSessionState(TEST_CWD).activeRole, resumed.role);
+
+    await completeCurrentStepAsync(run, "diagnosis.md", "done", TEST_CWD);
+    assert.equal(getSessionState(TEST_CWD).activeRole, null);
+
+    const step1 = startNext(run, TEST_CWD);
+    if (step1) {
+      assert.equal(getSessionState(TEST_CWD).activeRole, step1.role);
+      failCurrentStep(run, "failed", "blocked", TEST_CWD);
+      assert.equal(getSessionState(TEST_CWD).activeRole, null);
+    }
   });
 });
 

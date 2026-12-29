@@ -12,6 +12,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { parseRecipeCard } from "./specialist/recipe-card.mjs";
+import { parseCliArgs } from "./cli-args.mjs";
 import {
   DEFAULT_BAGS,
   DEFAULT_FOLDS,
@@ -74,24 +75,10 @@ A tie is printed as "abstain".
 `);
 }
 
+const JURY_BOOLEAN_FLAGS = ["json", "allow-unproven", "require-recipe"];
+
 function parseArgs(args) {
-  const flags = {};
-  const positional = [];
-  for (let i = 0; i < args.length; i++) {
-    const a = args[i];
-    if (a.startsWith("--")) {
-      const next = args[i + 1];
-      if (next !== undefined && !next.startsWith("--")) {
-        flags[a.slice(2)] = next;
-        i += 1;
-      } else {
-        flags[a.slice(2)] = true;
-      }
-    } else {
-      positional.push(a);
-    }
-  }
-  return { flags, positional };
+  return parseCliArgs(args, { booleanFlags: JURY_BOOLEAN_FLAGS });
 }
 
 function throwUsage(detail) {

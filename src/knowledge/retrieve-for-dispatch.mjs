@@ -52,7 +52,7 @@ export function isKnowledgeConfigured() {
  * @param {RetrieveOptions} options
  * @returns {Promise<{ bundle: object, status: string, fallback: object }>}
  */
-export async function retrieveForDispatch({ roleId, taskText, packetContextSummary, routeSignals }) {
+export async function retrieveForDispatch({ roleId, taskText, packetContextSummary, routeSignals: _routeSignals }) {
   const overlayResult = resolveOverlay(roleId);
   const overlay = overlayResult?.overlay ?? null;
 
