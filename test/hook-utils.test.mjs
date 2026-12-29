@@ -113,6 +113,70 @@ describe("hook-utils: readHookStdin & resolveStateSecret", () => {
       else process.env.ROLEOS_STATE_KEY_DIR = prevKeyDir;
     }
   });
+
+  it("d2e85e65: rejects symlinked key files, uses unpredictable ephemeral fallback instead of hardcoded secret, and restricts key perms on POSIX", async () => {
+    const { chmodSync, statSync, symlinkSync } = await import("node:fs");
+    const prevSecret = process.env.ROLEOS_STATE_SECRET;
+    const prevKeyDir = process.env.ROLEOS_STATE_KEY_DIR;
+    const prevHome = process.env.HOME;
+    const prevUserProfile = process.env.USERPROFILE;
+    const keyDir = makeTmpDir("roleos-sec-keydir-");
+    const targetFile = join(keyDir, "external-secret");
+    writeFileSync(targetFile, "a".repeat(64) + "\n", "utf-8");
+
+    try {
+      delete process.env.ROLEOS_STATE_SECRET;
+      process.env.ROLEOS_STATE_KEY_DIR = keyDir;
+
+      // Replace state-key with a symlink (when supported) and confirm it is never trusted
+      const keyPath = join(keyDir, "state-key");
+      let symlinkCreated = false;
+      try {
+        symlinkSync(targetFile, keyPath, "file");
+        symlinkCreated = true;
+      } catch (err) {
+        if (!(err && (err.code === "EPERM" || err.code === "EACCES"))) throw err;
+      }
+      if (symlinkCreated) {
+        const resolved = resolveStateSecret();
+        assert.notEqual(resolved, "a".repeat(64));
+        assert.notEqual(resolved, "roleos-fallback-state-key-readonly-env");
+        assert.equal(resolved.length, 64);
+        rmSync(keyPath, { force: true });
+      }
+
+      // Fresh key file creation persists a 64-hex CSPRNG key with 0600 perms on POSIX
+      const freshKeyDir = makeTmpDir("roleos-fresh-keydir-");
+      process.env.ROLEOS_STATE_KEY_DIR = freshKeyDir;
+      const fresh = resolveStateSecret();
+      assert.match(fresh, /^[0-9a-f]{64}$/);
+      assert.notEqual(fresh, "roleos-fallback-state-key-readonly-env");
+      if (typeof process.getuid === "function") {
+        assert.equal(statSync(join(freshKeyDir, "state-key")).mode & 0o077, 0);
+        // Existing overly-permissive owned key file is tightened to 0600
+        chmodSync(join(freshKeyDir, "state-key"), 0o644);
+        assert.equal(resolveStateSecret(), fresh);
+        assert.equal(statSync(join(freshKeyDir, "state-key")).mode & 0o077, 0);
+      }
+
+      // Directory occupying keyPath forces skipping candidate; result is never hardcoded literal
+      const fileAsKeyDir = makeTmpDir("roleos-blocked-keydir-");
+      mkdirSync(join(fileAsKeyDir, "state-key"), { recursive: true });
+      process.env.ROLEOS_STATE_KEY_DIR = fileAsKeyDir;
+      const nonHardcoded = resolveStateSecret();
+      assert.match(nonHardcoded, /^[0-9a-f]{64}$/);
+      assert.notEqual(nonHardcoded, "roleos-fallback-state-key-readonly-env");
+    } finally {
+      if (prevSecret === undefined) delete process.env.ROLEOS_STATE_SECRET;
+      else process.env.ROLEOS_STATE_SECRET = prevSecret;
+      if (prevKeyDir === undefined) delete process.env.ROLEOS_STATE_KEY_DIR;
+      else process.env.ROLEOS_STATE_KEY_DIR = prevKeyDir;
+      if (prevHome === undefined) delete process.env.HOME;
+      else process.env.HOME = prevHome;
+      if (prevUserProfile === undefined) delete process.env.USERPROFILE;
+      else process.env.USERPROFILE = prevUserProfile;
+    }
+  });
 });
 
 describe("hook-utils: signed session state verification & corruption modes", () => {

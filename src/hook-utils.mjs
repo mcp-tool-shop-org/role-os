@@ -5,7 +5,22 @@
  * implementation with zero drift and zero external dependencies.
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, unlinkSync, statSync } from "node:fs";
+import {
+  chmodSync,
+  closeSync,
+  constants as fsConstants,
+  existsSync,
+  fchmodSync,
+  fstatSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { homedir, tmpdir } from "node:os";
@@ -107,11 +122,126 @@ export function readHookStdin(rawOverride) {
   }
 }
 
+/** @type {string | null} */
+let _ephemeralFallbackSecret = null;
+
+function hasPosixUidMode() {
+  return typeof process.getuid === "function";
+}
+
+function ensurePrivateKeyDir(dirPath, rejectLooseExisting) {
+  let exists = false;
+  try {
+    lstatSync(dirPath);
+    exists = true;
+  } catch (err) {
+    if (!err || err.code !== "ENOENT") return false;
+  }
+  if (!exists) {
+    try {
+      mkdirSync(dirPath, { recursive: true, mode: 0o700 });
+    } catch {
+      return false;
+    }
+  }
+  let st;
+  try {
+    st = lstatSync(dirPath);
+  } catch {
+    return false;
+  }
+  if (st.isSymbolicLink() || !st.isDirectory()) return false;
+  if (hasPosixUidMode()) {
+    if (st.uid !== process.getuid()) return false;
+    if ((st.mode & 0o077) !== 0) {
+      if (rejectLooseExisting) return false;
+      try {
+        chmodSync(dirPath, 0o700);
+        const rechecked = lstatSync(dirPath);
+        if ((rechecked.mode & 0o077) !== 0) return false;
+      } catch {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+function readValidatedKeyFile(keyPath, rejectLooseExisting) {
+  let st;
+  try {
+    st = lstatSync(keyPath);
+  } catch {
+    return null;
+  }
+  if (st.isSymbolicLink() || !st.isFile()) return null;
+  if (hasPosixUidMode() && st.uid !== process.getuid()) return null;
+
+  const noFollowFlag = typeof fsConstants.O_NOFOLLOW === "number" ? fsConstants.O_NOFOLLOW : 0;
+  let fd = -1;
+  try {
+    fd = openSync(keyPath, fsConstants.O_RDONLY | noFollowFlag);
+    const fst = fstatSync(fd);
+    if (!fst.isFile()) return null;
+    if (hasPosixUidMode()) {
+      if (fst.uid !== process.getuid()) return null;
+      if ((fst.mode & 0o077) !== 0) {
+        if (rejectLooseExisting) return null;
+        fchmodSync(fd, 0o600);
+        if ((fstatSync(fd).mode & 0o077) !== 0) return null;
+      }
+    }
+    const content = readFileSync(fd, "utf-8").trim();
+    return content.length >= 32 ? content : null;
+  } catch {
+    return null;
+  } finally {
+    if (fd >= 0) {
+      try {
+        closeSync(fd);
+      } catch (closeErr) {
+        void closeErr;
+      }
+    }
+  }
+}
+
+function createValidatedKeyFile(keyPath, value, rejectLooseExisting) {
+  const noFollowFlag = typeof fsConstants.O_NOFOLLOW === "number" ? fsConstants.O_NOFOLLOW : 0;
+  const flags = fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | noFollowFlag;
+  let fd = -1;
+  try {
+    fd = openSync(keyPath, flags, 0o600);
+    if (hasPosixUidMode()) {
+      fchmodSync(fd, 0o600);
+      if ((fstatSync(fd).mode & 0o077) !== 0) return null;
+    }
+    writeFileSync(fd, value + "\n", "utf-8");
+    return value;
+  } catch (writeErr) {
+    if (writeErr && writeErr.code === "EEXIST") {
+      return readValidatedKeyFile(keyPath, rejectLooseExisting);
+    }
+    return null;
+  } finally {
+    if (fd >= 0) {
+      try {
+        closeSync(fd);
+      } catch (closeErr) {
+        void closeErr;
+      }
+    }
+  }
+}
+
 /**
  * Resolve or initialize the out-of-repo HMAC secret used to sign session-state.json.
  * Precedence:
  *   1. `ROLEOS_STATE_SECRET` env var (explicit secret / CI / tests)
- *   2. User-local key file outside the workspace (`~/.role-os/state-key`, fallback `<tmpdir>/role-os-state-key`)
+ *   2. `ROLEOS_STATE_KEY_DIR/state-key` (validated non-symlink, owner-only 0600)
+ *   3. `~/.role-os/state-key` (validated non-symlink, owner-only 0600)
+ *   4. Per-user private temp subdir (`<tmpdir>/role-os-keys[-<uid>]/state-key`, strict reject of pre-planted loose/symlink files)
+ *   5. Ephemeral cryptographically random per-process key (never a hardcoded secret)
  * @returns {string}
  */
 export function resolveStateSecret() {
@@ -120,40 +250,58 @@ export function resolveStateSecret() {
   }
   const candidates = [];
   if (typeof process.env.ROLEOS_STATE_KEY_DIR === "string" && process.env.ROLEOS_STATE_KEY_DIR.trim()) {
-    candidates.push(join(process.env.ROLEOS_STATE_KEY_DIR.trim(), "state-key"));
+    candidates.push({
+      path: join(process.env.ROLEOS_STATE_KEY_DIR.trim(), "state-key"),
+      rejectLooseExisting: false,
+    });
   }
   try {
     const home = homedir();
-    if (home) candidates.push(join(home, ".role-os", "state-key"));
+    if (home) {
+      candidates.push({
+        path: join(home, ".role-os", "state-key"),
+        rejectLooseExisting: false,
+      });
+    }
   } catch (err) {
     void err;
   }
-  candidates.push(join(tmpdir(), "role-os-state-key"));
+  const tmpSubdir = hasPosixUidMode() ? `role-os-keys-${process.getuid()}` : "role-os-keys";
+  candidates.push({
+    path: join(tmpdir(), tmpSubdir, "state-key"),
+    rejectLooseExisting: true,
+  });
 
-  for (const keyPath of candidates) {
+  for (const candidate of candidates) {
     try {
-      if (existsSync(keyPath)) {
-        const existing = readFileSync(keyPath, "utf-8").trim();
-        if (existing.length >= 32) return existing;
-      }
-      mkdirSync(dirname(keyPath), { recursive: true });
-      const generated = randomBytes(32).toString("hex");
+      const dir = dirname(candidate.path);
+      if (!ensurePrivateKeyDir(dir, candidate.rejectLooseExisting)) continue;
+
+      const existing = readValidatedKeyFile(candidate.path, candidate.rejectLooseExisting);
+      if (existing) return existing;
+
+      // Reject replacing an existing symlink, wrong-owner, or loose-mode file in place.
+      let alreadyExists = false;
       try {
-        writeFileSync(keyPath, generated + "\n", { encoding: "utf-8", mode: 0o600, flag: "wx" });
-        return generated;
-      } catch (writeErr) {
-        if (writeErr && writeErr.code === "EEXIST") {
-          const raced = readFileSync(keyPath, "utf-8").trim();
-          if (raced.length >= 32) return raced;
-        }
-        throw writeErr;
+        lstatSync(candidate.path);
+        alreadyExists = true;
+      } catch (err) {
+        if (!err || err.code !== "ENOENT") continue;
       }
+      if (alreadyExists) continue;
+
+      const generated = randomBytes(32).toString("hex");
+      const created = createValidatedKeyFile(candidate.path, generated, candidate.rejectLooseExisting);
+      if (created) return created;
     } catch (err) {
       void err;
     }
   }
-  // Last-resort deterministic fallback if filesystem is completely read-only.
-  return "roleos-fallback-state-key-readonly-env";
+  // Never fall back to a predictable hardcoded secret: use a CSPRNG ephemeral key scoped to this process.
+  if (!_ephemeralFallbackSecret) {
+    _ephemeralFallbackSecret = randomBytes(32).toString("hex");
+  }
+  return _ephemeralFallbackSecret;
 }
 
 function canonicalizeValue(val) {
