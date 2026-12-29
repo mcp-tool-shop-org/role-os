@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * Build Gate — Detects build system and runs lint/typecheck/test verification.
  *
@@ -275,6 +276,7 @@ function runStep(cmd, cwd, timeout) {
       cwd,
       timeout,
       encoding: "utf8",
+      maxBuffer: 16 * 1024 * 1024,
       stdio: ["pipe", "pipe", "pipe"],
     });
     return { status: "pass", output: output.slice(0, 2000), duration: Date.now() - start };

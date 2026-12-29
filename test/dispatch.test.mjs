@@ -5,9 +5,14 @@ import {
   updateStepState,
   getChainStatus,
   generateEscalationPacket,
+  saveManifest,
   TOOL_PROFILES,
   EXEC_STATES,
 } from "../src/dispatch.mjs";
+import { getSessionState } from "../src/hooks.mjs";
+import { mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { ROLE_CATALOG } from "../src/route.mjs";
 
 function makeChainRoles(...roleNames) {
@@ -297,6 +302,37 @@ describe("execution states", () => {
     const critical = ["queued", "running", "blocked", "completed", "failed"];
     for (const state of critical) {
       assert.ok(EXEC_STATES.includes(state), `Missing state: ${state}`);
+    }
+  });
+
+  it("rejects traversal manifest.runId in saveManifest (0fc1f802) and syncs activeRole in updateStepState (723ae70d)", () => {
+    const dir = mkdtempSync(join(tmpdir(), "roleos-dispatch-sec-"));
+    try {
+      const chain = makeChainRoles("Brand Guardian", "Backend Engineer");
+      const manifest = buildDispatchManifest({
+        packetFile: "test.md",
+        packetContent: SAMPLE_PACKET,
+        chainRoles: chain,
+        cwd: dir,
+      });
+
+      // Path traversal runId rejected before write
+      assert.throws(
+        () => saveManifest({ ...manifest, runId: "../evil" }, dir),
+        (err) => err.code === "INVALID_RUN_ID" && err.exitCode === 1,
+      );
+
+      // Valid manifest saves cleanly
+      const savedPath = saveManifest(manifest, dir);
+      assert.ok(savedPath.endsWith(`${manifest.runId}.dispatch.json`));
+
+      // Step running -> activeRole synced; step completed -> cleared
+      updateStepState(manifest, 0, "running");
+      assert.equal(getSessionState(dir).activeRole, "Brand Guardian");
+      updateStepState(manifest, 0, "completed");
+      assert.equal(getSessionState(dir).activeRole, null);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

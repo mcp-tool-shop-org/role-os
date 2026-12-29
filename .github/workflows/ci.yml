@@ -2,9 +2,12 @@ name: CI
 
 on:
   push:
+    branches: [main]
     paths:
       - "package.json"
       - "package-lock.json"
+      - "eslint.config.js"
+      - "tsconfig.json"
       - "bin/**"
       - "src/**"
       - "test/**"
@@ -12,9 +15,7 @@ on:
       - "tools/**"
       - ".claude/role-os/**"
       - ".github/workflows/**"
-      - "site/package.json"
-      - "site/package-lock.json"
-      - "site/astro.config.mjs"
+      - "site/**"
       - "atlas/**"
       # Codecov reads its status and comment settings from this file.
       - "codecov.yml"
@@ -34,6 +35,7 @@ permissions: {}
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     strategy:
@@ -53,17 +55,21 @@ jobs:
       - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
         with:
           node-version: ${{ matrix.node-version }}
+          cache: npm
       # Atlas requires Node 22 or later, so the check runs on the 22 cell only.
       - name: Atlas check
         if: matrix.node-version == 22
         run: npx --yes @dogfood-lab/atlas@1.28.0 check
       - run: npm ci
+      - name: Lint
+        if: matrix.node-version == 22
+        run: npm run lint
+      - name: Typecheck
+        if: matrix.node-version == 22
+        run: npm run typecheck
       - name: Security audit (root)
         if: matrix.node-version == 22
         run: npm audit --audit-level=moderate
-      - name: Security audit (site)
-        if: matrix.node-version == 22
-        run: npm --prefix site audit --audit-level=moderate
       - id: tests
         run: npm test
         # On the coverage leg every Node process the tests start leaves raw V8
@@ -80,12 +86,6 @@ jobs:
       - name: Coverage report for Codecov
         if: ${{ env.COVERAGE_LEG == 'true' }}
         run: npx --yes c8@12.0.0 report --temp-directory "$RUNNER_TEMP/v8-coverage" --reporter=lcov --reporter=text-summary --report-dir coverage/c8 --check-coverage --lines 90
-      # The codecov job below uploads what these two steps save; this job
-      # never holds an OIDC token. Coverage is saved when the tests passed,
-      # and test results whenever they ran, failures included, because a
-      # failing test is what that report exists to show. A save step with no
-      # file to save fails the job. overwrite lets a re-run of this job
-      # replace the artifact its earlier attempt saved.
       - name: Save coverage for Codecov
         if: ${{ env.COVERAGE_LEG == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -105,10 +105,8 @@ jobs:
           retention-days: 3
           overwrite: true
       - run: npm run verify
-      # The token-budget harvester is Python and has its own self-tests, which
-      # npm test never reaches. Standard library only, so there is nothing to
-      # install. Once, on the 22 cell: the result does not depend on Node.
-      - name: Set up Python for the harvester tests
+      # Python self-tests for token-budget harvester and conformance dataset tools.
+      - name: Set up Python for tool tests
         if: matrix.node-version == 22
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
@@ -117,16 +115,38 @@ jobs:
         if: matrix.node-version == 22
         working-directory: tools/token-budget-dataset
         run: python test_harvester.py
+      - name: Conformance dataset tool tests
+        if: matrix.node-version == 22
+        working-directory: tools/conformance-dataset
+        run: |
+          python test_certify_ship_stamp.py
+          python test_empty_write_gate.py
+          node --test test_ood_floor_gate.mjs
+
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - name: Install site dependencies
+        working-directory: site
+        run: npm ci
+      - name: Security audit (site)
+        run: npm --prefix site audit --audit-level=moderate
+      - name: Build Astro site
+        working-directory: site
+        run: npm run build
 
   codecov:
-    # Uploads what the test job saved, from a job of its own, so the OIDC
-    # token that signs in to Codecov never exists beside the install and the
-    # tests. The checkout, which keeps no token, is there only so Codecov can
-    # match report paths to files: the job installs nothing and runs none of
-    # the repository's code. It runs whenever the test job ran, failures
-    # included, so failing tests still reach Codecov, and only on the events
-    # that collect coverage. A run the concurrency group cancels uploads
-    # nothing, and each run reads only its own artifacts.
     needs: test
     if: ${{ !cancelled() && needs.test.result != 'cancelled' && needs.test.result != 'skipped' && (github.event_name == 'pull_request' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) }}
     runs-on: ubuntu-latest
@@ -138,9 +158,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Each artifact unpacks where the test job wrote its files. A pattern
-      # that matches nothing, unlike a name, does not fail: a failing test
-      # run saves test results and no coverage.
       - name: Download coverage
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
@@ -151,11 +168,6 @@ jobs:
         with:
           pattern: codecov-test-results
           path: .
-      # After a passing test job both artifacts exist, so each upload runs,
-      # and fails the job if its files are missing; after a failing one each
-      # runs when its files arrived. Both sign in with OIDC, fail the job when
-      # Codecov refuses the report, and run the Codecov CLI at a fixed version
-      # rather than whichever is newest.
       - name: Upload coverage to Codecov
         if: ${{ needs.test.result == 'success' || hashFiles('coverage/c8/lcov.info') != '' }}
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1

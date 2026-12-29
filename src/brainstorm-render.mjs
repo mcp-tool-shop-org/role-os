@@ -321,7 +321,7 @@ export function formatBrainstormResult(opts) {
     evidenceTrail,
     challenges = [],
     rebuttals = [],
-    atoms = [],
+    atoms: _atoms = [],
     renderedArtifacts = null,
     layer = "both",
   } = opts;

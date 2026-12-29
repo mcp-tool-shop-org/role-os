@@ -6,7 +6,7 @@
  * reopen stale work, insert missing branches, keep the run truthful.
  */
 
-import { ARTIFACT_CONTRACTS, invalidateDownstream } from "./composite.mjs";
+import { ARTIFACT_CONTRACTS } from "./composite.mjs";
 
 // ── Change events ─────────────────────────────────────────────────────────────
 
@@ -229,7 +229,7 @@ export function replan(exec, impact, changeEvent) {
 
     if (!existing) {
       const insertAfter = changeEvent.detail.insertAfter;
-      const contract = ARTIFACT_CONTRACTS[newCat];
+      void ARTIFACT_CONTRACTS[newCat];
 
       const newChild = {
         category: newCat,

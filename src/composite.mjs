@@ -148,7 +148,7 @@ export function advance(exec) {
     );
 
     // Check artifact expectations
-    const contract = ARTIFACT_CONTRACTS[child.category];
+    void ARTIFACT_CONTRACTS[child.category];
     const received = availableArtifacts.map(a => a.type);
     child.receivedArtifacts = received;
 

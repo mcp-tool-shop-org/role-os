@@ -13,7 +13,6 @@
 
 import { existsSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { writeFileSafe } from "./fs-utils.mjs";
 import { scaffoldHooks, generateHooksConfig } from "./hooks.mjs";
 import { ROLE_CATALOG } from "./route.mjs";
 import { TEAM_PACKS } from "./packs.mjs";
@@ -80,7 +79,7 @@ export function scaffoldClaude(cwd, options = {}) {
   }
 
   // 5. Hook scripts
-  const hookResult = scaffoldHooks(cwd);
+  const hookResult = scaffoldHooks(cwd, { force: Boolean(options.force) });
   created.push(...hookResult.created);
   skipped.push(...hookResult.skipped);
 

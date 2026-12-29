@@ -314,7 +314,7 @@ export function validateRoleNativeOutput(roleName, output) {
             issues.push(`${fieldName}[${i}] must be an object`);
             continue;
           }
-          for (const [itemField, itemType] of Object.entries(spec.items)) {
+          for (const [itemField, _itemType] of Object.entries(spec.items)) {
             if (value[i][itemField] === undefined) {
               issues.push(`${fieldName}[${i}].${itemField} is required`);
             }
@@ -478,7 +478,7 @@ export function translateToAtoms(roleName, roleOutput) {
   if (!role) return [];
 
   const artifactType = role.output_type;
-  const allowedKinds = ARTIFACT_CLAIM_KINDS[artifactType] || [];
+  void ARTIFACT_CLAIM_KINDS[artifactType];
 
   // Determine who can challenge this role's claims
   const allowed_challengers = [];

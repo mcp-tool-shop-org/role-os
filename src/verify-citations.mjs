@@ -18,7 +18,7 @@ import { mkdtempSync, writeFileSync, rmSync, readFileSync, existsSync } from "no
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
-import { runOffloadPanel, applyLocalPanel, buildEvidence } from "./citation-panel.mjs";
+import { runOffloadPanel, runOffloadPanelAsync, applyLocalPanel, buildEvidence } from "./citation-panel.mjs";
 
 // ── Identifier patterns (copy-only — the extractor never invents an identifier) ──────────────
 // Matches `arXiv:2402.01817`, `arXiv 2402.01817`, AND URL forms `arxiv.org/abs/2402.01817`,
@@ -268,7 +268,7 @@ function blockedResult(verdict, reason, detail) {
  * @param {string} [options.cwd]
  * @returns {GateResult & { unparsed: string[], receipt?: object, duration: number }}
  */
-export function runCitationGate(input, options = {}) {
+function prepareCitationGate(input, options = {}) {
   const {
     prismCmd = process.env.PRISM_CMD || "prism",
     provider = "ollama",
@@ -278,16 +278,6 @@ export function runCitationGate(input, options = {}) {
     retries = 1,
     exec = defaultExec,
     cwd = process.cwd(),
-    // Local-panel seat (opt-in): a family-different entailment panel (offload, on local models)
-    // re-checks prism's `supported` citations. Monotone-tightening; off by default.
-    localPanel = false,
-    offloadExec,
-    offloadPython,
-    offloadScript,
-    llamaswapBase,
-    // CSV of panel seat models (PIN_PER_STEP) -> offload's OFFLOAD_PANEL_SEATS. Lets the second seat
-    // run on Ollama's OpenAI-compat endpoint (pair with llamaswapBase="http://localhost:11434").
-    panelSeats,
   } = options;
 
   const start = Date.now();
@@ -295,9 +285,11 @@ export function runCitationGate(input, options = {}) {
 
   if (citations.length === 0) {
     return {
-      ...blockedResult("escalate", "no_citations", "no resolvable arXiv/DOI citations were extracted"),
-      unparsed,
-      duration: Date.now() - start,
+      early: {
+        ...blockedResult("escalate", "no_citations", "no resolvable arXiv/DOI citations were extracted"),
+        unparsed,
+        duration: Date.now() - start,
+      },
     };
   }
 
@@ -320,17 +312,16 @@ export function runCitationGate(input, options = {}) {
   }
 
   if (!result.ok) {
-    // An unreachable gate is a closed gate -> escalate, NEVER default-accept.
     return {
-      ...blockedResult("escalate", "verifier_unreachable", result.detail),
-      unparsed,
-      duration: Date.now() - start,
+      early: {
+        ...blockedResult("escalate", "verifier_unreachable", result.detail),
+        unparsed,
+        duration: Date.now() - start,
+      },
     };
   }
 
   let gate = gateCitations(result.response);
-  // A clean accept also requires that extraction left NO citation-like item unverified — a non-empty
-  // `unparsed` (e.g. a citation format the extractor missed) must not pass as fully verified.
   if (gate.pass && unparsed.length > 0) {
     gate = {
       ...gate,
@@ -341,27 +332,69 @@ export function runCitationGate(input, options = {}) {
       detail: `${unparsed.length} citation-like item(s) could not be parsed/resolved`,
     };
   }
-  // Local-panel seat: re-check prism's `supported` citations with a family-different entailment
-  // panel on local models. Runs whenever requested AND there is ≥1 supported citation to challenge —
-  // NOT only on a clean accept. A realistic dispatch almost always has ≥1 not_addressed (abstract-only
-  // RAG can't confirm everything), so the overall gate is `escalate`; but the citations prism DID mark
-  // `supported` still deserve the independent second seat — that IS the point of EXTERNAL_VERIFIER.
-  // Monotone-tightening is preserved: on a passing gate a panel disagreement downgrades accept ->
-  // escalate; on an already-escalate/advisory gate the panel records its per-citation verdicts + seat
-  // models in the receipt WITHOUT loosening anything (applyLocalPanel annotates-only there). Skipped
-  // on a BLOCKING gate — a fabricated citation already rejects the dispatch wholesale.
+
+  return { early: null, start, citations, unparsed, artifact, result, gate, cwd };
+}
+
+function buildPanelOptions(options, cwd) {
+  const {
+    offloadExec,
+    offloadPython,
+    offloadScript,
+    llamaswapBase,
+    panelSeats,
+    panelConcurrency,
+  } = options;
+  return {
+    ...(offloadExec ? { exec: offloadExec } : {}),
+    ...(offloadPython ? { python: offloadPython } : {}),
+    ...(offloadScript ? { script: offloadScript } : {}),
+    ...(llamaswapBase ? { base: llamaswapBase } : {}),
+    ...(panelSeats ? { seats: panelSeats } : {}),
+    ...(Number.isInteger(panelConcurrency) && panelConcurrency > 0 ? { concurrency: panelConcurrency } : {}),
+    cwd,
+  };
+}
+
+export function runCitationGate(input, options = {}) {
+  const prep = prepareCitationGate(input, options);
+  if (prep.early) return prep.early;
+  const { start, citations, unparsed, artifact, result, cwd } = prep;
+  let { gate } = prep;
+
   let panel = null;
-  if (localPanel && !gate.blocking) {
+  if (options.localPanel && !gate.blocking) {
     const supported = buildPanelInput(citations, gate.citations);
     if (supported.length > 0) {
-      panel = runOffloadPanel(supported, {
-        ...(offloadExec ? { exec: offloadExec } : {}),
-        ...(offloadPython ? { python: offloadPython } : {}),
-        ...(offloadScript ? { script: offloadScript } : {}),
-        ...(llamaswapBase ? { base: llamaswapBase } : {}),
-        ...(panelSeats ? { seats: panelSeats } : {}),
-        cwd,
-      });
+      panel = runOffloadPanel(supported, buildPanelOptions(options, cwd));
+      gate = applyLocalPanel(gate, panel);
+    }
+  }
+
+  const receipt = buildReceipt({ input, artifact, response: result.response, gate, panel });
+  return { ...gate, unparsed, receipt, duration: Date.now() - start };
+}
+
+/**
+ * Async citation gate: shares extraction, prism execution, and receipt building with
+ * `runCitationGate`, and awaits `runOffloadPanelAsync` when `localPanel` is enabled so
+ * supported citations run concurrently with bounded worker parallelism.
+ *
+ * @param {string} input
+ * @param {object} [options]
+ * @returns {Promise<GateResult & { unparsed: string[], receipt?: object, duration: number }>}
+ */
+export async function runCitationGateAsync(input, options = {}) {
+  const prep = prepareCitationGate(input, options);
+  if (prep.early) return prep.early;
+  const { start, citations, unparsed, artifact, result, cwd } = prep;
+  let { gate } = prep;
+
+  let panel = null;
+  if (options.localPanel && !gate.blocking) {
+    const supported = buildPanelInput(citations, gate.citations);
+    if (supported.length > 0) {
+      panel = await runOffloadPanelAsync(supported, buildPanelOptions(options, cwd));
       gate = applyLocalPanel(gate, panel);
     }
   }

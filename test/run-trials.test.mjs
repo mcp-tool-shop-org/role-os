@@ -23,9 +23,9 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import {
   createPersistentRun, startNext, completeCurrentStep, failCurrentStep,
-  pauseRun, resumeRun, reroute, escalate, retry, reopenStep,
-  getPosition, explainRun, formatNext, generateReport, formatReport,
-  loadRun, findActiveRun, measureFriction, saveRun,
+  pauseRun, resumeRun, reroute, retry,
+  generateReport,
+  loadRun, findActiveRun, measureFriction,
 } from "../src/run.mjs";
 
 // Scratch dir lives in the OS tmpdir so an interrupted run never litters the repo root.

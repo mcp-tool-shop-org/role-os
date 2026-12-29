@@ -9,7 +9,10 @@
 
 import { writeFileSync, existsSync } from "node:fs";
 import { resolve, dirname, basename } from "node:path";
-import { runCitationGate } from "./verify-citations.mjs";
+import { runCitationGateAsync } from "./verify-citations.mjs";
+import { parseCliArgs } from "./cli-args.mjs";
+
+const CITATION_BOOLEAN_FLAGS = ["json", "local-panel", "no-receipt"];
 
 export async function verifyCitationsCommand(args) {
   const { flags, positional } = parseArgs(args);
@@ -41,7 +44,12 @@ export async function verifyCitationsCommand(args) {
     throw err;
   }
 
-  const result = runCitationGate(dispatch, {
+  const panelConcurrency =
+    typeof flags["panel-concurrency"] === "string"
+      ? Number.parseInt(flags["panel-concurrency"], 10)
+      : undefined;
+
+  const result = await runCitationGateAsync(dispatch, {
     provider: flags.provider || "ollama",
     ...(typeof flags.intent === "string" ? { intent: flags.intent } : {}),
     // --local-panel: add the family-different offload entailment panel as a second seat (local,
@@ -53,6 +61,7 @@ export async function verifyCitationsCommand(args) {
     // --panel-seats: CSV of second-seat models -> offload's OFFLOAD_PANEL_SEATS. Pair with
     // --llamaswap-base http://localhost:11434 to run the panel on Ollama's OpenAI-compat endpoint.
     ...(typeof flags["panel-seats"] === "string" ? { panelSeats: flags["panel-seats"] } : {}),
+    ...(Number.isInteger(panelConcurrency) && panelConcurrency > 0 ? { panelConcurrency } : {}),
   });
 
   // Persist the chained receipt (audit trail) unless --no-receipt.
@@ -93,24 +102,7 @@ export function exitCodeFor(result) {
 }
 
 function parseArgs(args) {
-  const flags = {};
-  const positional = [];
-  for (let i = 0; i < args.length; i++) {
-    const a = args[i];
-    if (a.startsWith("--")) {
-      const name = a.slice(2);
-      const next = args[i + 1];
-      if (next !== undefined && !next.startsWith("--")) {
-        flags[name] = next;
-        i += 1;
-      } else {
-        flags[name] = true;
-      }
-    } else {
-      positional.push(a);
-    }
-  }
-  return { flags, positional };
+  return parseCliArgs(args, { booleanFlags: CITATION_BOOLEAN_FLAGS });
 }
 
 function printReport(dispatch, r) {

@@ -232,6 +232,13 @@ describe('review-ui keyboard, focus & dialogs (cffb007e)', () => {
 
     const doc = {
       activeElement: null,
+      documentElement: {
+        style: {
+          props: new Map(),
+          setProperty(k, v) { this.props.set(k, String(v)); },
+          getPropertyValue(k) { return this.props.get(k) || ''; },
+        },
+      },
       querySelector: bySelector,
       addEventListener: (ev, fn) => { listeners[`doc:${ev}`] = fn; },
     };
@@ -314,5 +321,25 @@ describe('review-ui keyboard, focus & dialogs (cffb007e)', () => {
     assert.equal(elements.get('legend').classList.contains('show'), false);
     assert.equal(elements.get('legend-toggle').getAttribute('aria-expanded'), 'false');
     assert.equal(doc.activeElement, elements.get('legend-toggle'));
+
+    // Completing both demo records hides verdict dock, sets --dock-h: 0px, and focuses #done-export (SC 2.4.3)
+    fireKey({ key: '1' });
+    fireKey({ key: '1' });
+    assert.equal(elements.get('verdict-dock').style.display, 'none');
+    assert.equal(doc.documentElement.style.getPropertyValue('--dock-h'), '0px');
+    assert.equal(doc.activeElement, elements.get('done-export'));
+  });
+
+  it('enforces dynamic scroll-padding, dock clearance, topbar legend toggle, and >=24px close target (effeee95)', () => {
+    assert.match(HTML, /--topbar-h\s*:/);
+    assert.match(HTML, /--dock-h\s*:/);
+    assert.match(HTML, /html\{[^}]*scroll-padding-top:calc\(var\(--topbar-h\)/);
+    assert.match(HTML, /html\{[^}]*scroll-padding-bottom:calc\(var\(--dock-h\)/);
+    assert.match(HTML, /main\{[^}]*calc\(var\(--dock-h\)\s*\+\s*24px\)/);
+    assert.match(HTML, /class="topbar-actions"[\s\S]{0,600}id="legend-toggle"/);
+    assert.doesNotMatch(HTML, /\.legend-toggle\{[^}]*bottom:\s*84px/);
+    assert.match(HTML, /#legend-close\{[^}]*min-width:\s*24px;[^}]*min-height:\s*24px/);
+    assert.doesNotMatch(HTML, /id="legend-close"[^>]*style="padding:2px 8px/);
+    assert.match(HTML, /id="done-title"\s+tabindex="-1"/);
   });
 });

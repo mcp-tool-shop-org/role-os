@@ -845,7 +845,7 @@ describe("roleos jury CLI", () => {
       }));
       const checked = run(["jury", "check", file]);
       assert.equal(checked.status, 0, checked.stderr);
-      assert.match(checked.stdout, /silent  accuracy unmeasured/);
+      assert.match(checked.stdout, /silent {2}accuracy unmeasured/);
       assert.match(checked.stdout, /duplicates/);
 
       const out = join(dir, "should-not-exist.json");
@@ -913,7 +913,7 @@ describe("roleos jury CLI", () => {
       }));
       const scored = run(["jury", "score", panelFile, itemsFile]);
       assert.equal(scored.status, 0, scored.stderr);
-      assert.match(scored.stdout, /score 0\.0000  decision abstain/);
+      assert.match(scored.stdout, /score 0\.0000 {2}decision abstain/);
       const scoredJson = run(["jury", "score", panelFile, itemsFile, "--json"]);
       const row = JSON.parse(scoredJson.stdout).items[0];
       assert.equal(row.score, 0);
@@ -1193,8 +1193,8 @@ describe("roleos jury recipe CLI", () => {
       if (body.bagged) assert.ok(body.bagged.members.every((m) => m.critic !== "bad"));
       const text = run(["jury", "check", file]);
       assert.equal(text.status, 0, text.stderr);
-      assert.match(text.stdout, /bad  passed: none  failed: shuffled-labels  unresolved: none/);
-      assert.match(text.stdout, /good  passed: positive-marker/);
+      assert.match(text.stdout, /bad {2}passed: none {2}failed: shuffled-labels {2}unresolved: none/);
+      assert.match(text.stdout, /good {2}passed: positive-marker/);
       assert.match(text.stdout, /excluded by recipe/);
 
       const admitted = run([...args, "--allow-unproven"]);
@@ -1206,7 +1206,7 @@ describe("roleos jury recipe CLI", () => {
       const bare = noiseCritics({ n: 40, seed: 9, specs: [{ id: "solo", scale: 0.2 }] });
       const bareFile = writeValidation(dir, bare.critics, bare.items, {});
       const noted = run(["jury", "check", bareFile]);
-      assert.match(noted.stdout, /solo  unproven: no recipe card/);
+      assert.match(noted.stdout, /solo {2}unproven: no recipe card/);
       const required = run(["jury", "select", bareFile, "--json", "--require-recipe", "--bags", "4", "--folds", "5", "--seed", "1"]);
       assert.equal(required.status, 0, required.stderr);
       const reqBody = JSON.parse(required.stdout);

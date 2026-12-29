@@ -19,7 +19,6 @@ import {
   loadRegistry,
   saveRegistry,
   emptyRegistry,
-  resolveActiveVersion,
 } from "./specialist/registry.mjs";
 import {
   loadState,
@@ -31,10 +30,11 @@ import {
 } from "./specialist/state.mjs";
 import {
   appendEvent,
-  readEvents,
 } from "./specialist/events.mjs";
 import { appendClearHaltEvent } from "./specialist/shadow.mjs";
 import { parseRecipeCard } from "./specialist/recipe-card.mjs";
+import { validateBackendUrl } from "./specialist/url-policy.mjs";
+import { parseCliArgs } from "./cli-args.mjs";
 import { markFor } from "./crew-cmd.mjs";
 import { readFileSafe } from "./fs-utils.mjs";
 import { dirname, join } from "node:path";
@@ -84,6 +84,7 @@ Paths (overridable via env):
   registry: ROLEOS_SPECIALISTS_PATH         (default ${DEFAULT_REGISTRY_PATH})
   state:    ROLEOS_SPECIALIST_STATE_PATH    (default ${DEFAULT_STATE_PATH})
   events:   ROLEOS_SPECIALIST_EVENTS_PATH   (default ${DEFAULT_EVENTS_PATH})
+  remote:   ROLEOS_SPECIALIST_ALLOWED_HOSTS (comma-separated remote host allowlist; default loopback-only)
 
 Notes:
   - 'promote' is refused if the target version is L0 (uncertified) — Reject 2.
@@ -98,7 +99,7 @@ Notes:
 function listSpecialists(args) {
   const { flags } = parseArgs(args);
   const registryPath = flags.registry ? resolve(flags.registry) : registryPathFromEnv();
-  const { registry, byRole, errors } = loadRegistry(registryPath);
+  const { registry, errors } = loadRegistry(registryPath);
   if (errors.length) {
     console.error("Registry errors:");
     for (const e of errors) console.error(`  - ${e}`);
@@ -227,6 +228,10 @@ function registerSpecialist(args) {
   if (!entry) {
     if (typeof flags["backend-url"] !== "string") {
       throwUsage(`new role "${role}": pass --backend-url <url>`);
+    }
+    const urlCheck = validateBackendUrl(flags["backend-url"]);
+    if (!urlCheck.ok) {
+      throwUsage(`invalid --backend-url: ${urlCheck.error}`);
     }
     entry = {
       role,
@@ -405,25 +410,10 @@ function eventsPathFromEnv() {
   return resolve(process.env.ROLEOS_SPECIALIST_EVENTS_PATH || DEFAULT_EVENTS_PATH);
 }
 
+const SPECIALIST_BOOLEAN_FLAGS = ["json", "force"];
+
 function parseArgs(args) {
-  const flags = {};
-  const positional = [];
-  for (let i = 0; i < args.length; i++) {
-    const a = args[i];
-    if (a.startsWith("--")) {
-      const name = a.slice(2);
-      const next = args[i + 1];
-      if (next !== undefined && !next.startsWith("--")) {
-        flags[name] = next;
-        i += 1;
-      } else {
-        flags[name] = true;
-      }
-    } else {
-      positional.push(a);
-    }
-  }
-  return { flags, positional };
+  return parseCliArgs(args, { booleanFlags: SPECIALIST_BOOLEAN_FLAGS });
 }
 
 function throwUsage(detail) {

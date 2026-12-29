@@ -865,7 +865,7 @@ describe("calibration command and evidence text", () => {
     assert.equal(help.status, 0);
     assert.match(help.stdout, /insufficient data/);
     const catalog = cli(["help"], cwd);
-    assert.match(catalog.stdout, /roleos calibration \[\-\-json\]/);
+    assert.match(catalog.stdout, /roleos calibration \[--json\]/);
 
     const flag = cli(["calibration", "--nope"], cwd);
     assert.equal(flag.status, 1);

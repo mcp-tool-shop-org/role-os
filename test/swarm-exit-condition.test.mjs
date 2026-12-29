@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import {
   evaluateExitCondition,
   enforceExitCondition,
+  hasShipcheckEvidence,
 } from "../src/swarm/exit-condition.mjs";
 import {
   createRun,
@@ -256,6 +257,39 @@ describe("userApproval vs health-a skip", () => {
     assert.throws(
       () => completeStep(run, "swarm-gate", null, makeTmpDir()),
       /Cannot complete health-b gate without user approval/,
+    );
+  });
+});
+
+describe("shipcheck evidence helpers & missing-run guard (6a3c1bd3)", () => {
+  it("recognizes prose, JSON, fenced JSON, and step-note shipcheck evidence", () => {
+    assert.equal(hasShipcheckEvidence([], "treatment", undefined, "shipcheck audit exits 0"), true);
+    assert.equal(hasShipcheckEvidence([], "treatment", undefined, JSON.stringify({ shipcheck: true })), true);
+    assert.equal(hasShipcheckEvidence([], "treatment", undefined, JSON.stringify({ shipcheck: "pass" })), true);
+    assert.equal(hasShipcheckEvidence([], "treatment", undefined, JSON.stringify({ shipcheck: { pass: true } })), true);
+    assert.equal(hasShipcheckEvidence([], "treatment", undefined, JSON.stringify({ shipcheck: { exitCode: 0 } })), true);
+    assert.equal(hasShipcheckEvidence([], "treatment", undefined, JSON.stringify({ shipcheckExitCode: 0 })), true);
+    assert.equal(
+      hasShipcheckEvidence([], "treatment", undefined, "Report:\n```json\n{\"shipcheck_exit\": 0}\n```"),
+      true,
+    );
+    assert.equal(
+      hasShipcheckEvidence(
+        [{ status: "completed", stage: "treatment", artifact: "notes", note: "shipcheck passed" }],
+        "treatment",
+      ),
+      true,
+    );
+    assert.equal(hasShipcheckEvidence([], "treatment", undefined, "no evidence here"), false);
+  });
+
+  it("throws when enforceExitCondition is called without run.steps", () => {
+    assert.throws(
+      () => enforceExitCondition({
+        step: { isGate: true, stage: "health-a", exitCondition: "0 CRITICAL + 0 HIGH findings open" },
+        run: null,
+      }),
+      /without run steps/,
     );
   });
 });

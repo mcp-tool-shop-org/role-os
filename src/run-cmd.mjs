@@ -20,8 +20,8 @@
  */
 
 import {
-  createPersistentRun, startNext, completeCurrentStep, failCurrentStep,
-  pauseRun, resumeRun, reroute, escalate, retry, blockStep, reopenStep, abandonRun,
+  createPersistentRun, startNext, completeCurrentStepAsync, failCurrentStep,
+  resumeRun, reroute, escalate, retry, blockStep, reopenStep, abandonRun,
   getPosition, explainRun, formatNext, generateReport, formatReport,
   loadRun, listRuns, findActiveRun, measureFriction, saveRun,
 } from "./run.mjs";
@@ -176,7 +176,7 @@ export async function resumeCommand(args) {
 
 // ── roleos next ──────────────────────────────────────────────────────────────
 
-export async function nextCommand(args) {
+export async function nextCommand(_args) {
   const cwd = getCwd();
   const run = requireActiveRun(cwd);
   const pos = getPosition(run);
@@ -240,7 +240,7 @@ export async function completeCommand(args) {
   const artifact = args[0];
   const note = args.slice(1).join(" ") || null;
 
-  const step = completeCurrentStep(run, artifact, note, cwd);
+  const step = await completeCurrentStepAsync(run, artifact, note, cwd);
   console.log(`Completed step ${step.index}: ${step.role} → ${step.produces}`);
   warnArtifactValidation(step.artifactValidation);
   if (step.buildGateResult) console.log(formatBuildGateStatus(step.buildGateResult));

@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * Specialist registry — load + validate `.role-os/specialists.json`.
  *
@@ -10,9 +11,10 @@
  * misedited file cannot route to L0.
  */
 
-import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, unlinkSync } from "node:fs";
-import { dirname } from "node:path";
+import { readFileSync, existsSync } from "node:fs";
 import { validateRecipePointer } from "./recipe-card.mjs";
+import { validateBackendUrl } from "./url-policy.mjs";
+import { atomicWriteFile } from "../fs-utils.mjs";
 
 export const REGISTRY_SCHEMA = "roleos-specialist-registry/v1";
 
@@ -79,7 +81,7 @@ export function isClaudeFamily(baseModel) {
  * - If the file exists but fails validation, returns `errors[]` populated and `byRole` empty
  *   (a partial registry is not a registry).
  */
-export function loadRegistry(path) {
+export function loadRegistry(path, options = {}) {
   if (!existsSync(path)) {
     return { registry: emptyRegistry(), byRole: new Map(), errors: [] };
   }
@@ -93,7 +95,7 @@ export function loadRegistry(path) {
       errors: [`registry parse error: ${err.message}`],
     };
   }
-  const { ok, errors } = validateRegistry(raw);
+  const { ok, errors } = validateRegistry(raw, options);
   if (!ok) return { registry: emptyRegistry(), byRole: new Map(), errors };
   const byRole = new Map();
   for (const e of raw.specialists) byRole.set(e.role, e);
@@ -101,29 +103,16 @@ export function loadRegistry(path) {
 }
 
 /** Persist a registry to disk. Creates the parent directory if needed. Atomic write (tmp+rename). */
-export function saveRegistry(path, raw) {
-  const { ok, errors } = validateRegistry(raw);
+export function saveRegistry(path, raw, options = {}) {
+  const { ok, errors } = validateRegistry(raw, options);
   if (!ok) {
     const err = new Error(`refusing to save invalid registry: ${errors.join("; ")}`);
     err.code = "REGISTRY_INVALID";
     err.errors = errors;
     throw err;
   }
-  mkdirSync(dirname(path), { recursive: true });
   const payload = JSON.stringify(raw, null, 2) + "\n";
-  const tmp = `${path}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`;
-  writeFileSync(tmp, payload, "utf8");
-  try {
-    renameSync(tmp, path);
-  } catch (err) {
-    try {
-      if (existsSync(path)) unlinkSync(path);
-      renameSync(tmp, path);
-    } catch (err2) {
-      try { unlinkSync(tmp); } catch { /* leftover tmp is harmless */ }
-      throw err2;
-    }
-  }
+  atomicWriteFile(path, payload);
 }
 
 export function emptyRegistry() {
@@ -134,7 +123,7 @@ export function emptyRegistry() {
  * Validate a parsed registry against R1-R7 (see schema doc). Returns `{ ok, errors }`.
  * Validation is total — every error is reported, not just the first.
  */
-export function validateRegistry(raw) {
+export function validateRegistry(raw, options = {}) {
   const errors = [];
   if (!raw || typeof raw !== "object") {
     return { ok: false, errors: ["registry is not an object"] };
@@ -158,7 +147,8 @@ export function validateRegistry(raw) {
     if (typeof e.role !== "string" || !e.role) errors.push(`${tag}: role must be a non-empty string`);
     if (e.role && seenRoles.has(e.role)) errors.push(`${tag}: duplicate role`);
     if (e.role) seenRoles.add(e.role);
-    if (typeof e.backend_url !== "string" || !e.backend_url) errors.push(`${tag}: backend_url must be a non-empty string`);
+    const urlCheck = validateBackendUrl(e.backend_url, options);
+    if (!urlCheck.ok) errors.push(`${tag}: ${urlCheck.error}`);
     if (e.fallback !== "claude") errors.push(`${tag}: fallback must be "claude" in v0.1 (got "${e.fallback}")`);
     // R6
     if (typeof e.workload_quota !== "number" || !(e.workload_quota > 0 && e.workload_quota <= 1)) {

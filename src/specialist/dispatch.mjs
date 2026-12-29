@@ -125,6 +125,7 @@ export async function dispatchSpecialist({
   onShadowError,
   windowSize = DEFAULT_WINDOW,
   timeoutMs,
+  allowedHosts,
 }) {
   if (typeof claudeFn !== "function") {
     throw new Error("dispatchSpecialist: claudeFn (the Claude-backed path) is required");
@@ -147,7 +148,8 @@ export async function dispatchSpecialist({
   const { K, N, tau } = resolveShadowConfig(shadowCfg);
 
   // ── Load registry + state ────────────────────────────────────────────────────────────────
-  const { byRole, errors: regErrors } = loadRegistry(registryPath);
+  const urlPolicyOpts = allowedHosts ? { allowedHosts } : {};
+  const { byRole, errors: regErrors } = loadRegistry(registryPath, urlPolicyOpts);
   let state;
   let stateLoadError = null;
   try {
@@ -211,6 +213,7 @@ export async function dispatchSpecialist({
       input,
       traceId,
       ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+      ...(allowedHosts ? { allowedHosts } : {}),
       ...(httpFn ? { httpFn } : {}),
     });
     if (specialistCall.ok) {
@@ -428,6 +431,6 @@ function summarize(v) {
 
 /** Don't repeat the verdict in `specialist_call`; it's already in `result`/receipt source. */
 function stripVerdictFromCall(call) {
-  const { verdict, ...rest } = call;
+  const { verdict: _verdict, ...rest } = call;
   return rest;
 }

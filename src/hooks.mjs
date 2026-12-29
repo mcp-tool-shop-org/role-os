@@ -1,5 +1,6 @@
+// @ts-check
 /**
- * Hook Spine — v1.5.0 Runtime Enforcement
+ * Hook Spine — Runtime Enforcement
  *
  * Hooks verify, gate, and record. The actual routing intelligence
  * stays in explicit artifacts (route cards, pack selection).
@@ -10,33 +11,37 @@
  * 2. No tool execution drifts outside the selected role envelope
  * 3. No subagent runs without inheriting the role contract
  * 4. No session ends without an outcome artifact
- *
- * Hook lifecycle events used:
- * - SessionStart: establish session contract
- * - UserPromptSubmit: classify before improvising
- * - PreToolUse: enforce role-specific tool law
- * - SubagentStart: inject role contract into delegation
- * - Stop: prevent false completion
  */
 
-import { existsSync, readFileSync, writeFileSync, mkdirSync, renameSync, unlinkSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, readFileSync, writeFileSync, mkdirSync, statSync, copyFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { schemaFloor, contractFloor } from "./specialist/conformance-consult.mjs";
-import { capabilityGate } from "./specialist/capability-gate.mjs";
+import { capabilityGate, checkControlFileProtection } from "./specialist/capability-gate.mjs";
+import {
+  SESSION_STATE_FILE,
+  defaultSessionState,
+  warnOnce,
+  readVerifiedSessionState,
+  writeVerifiedSessionState,
+} from "./hook-utils.mjs";
 import { TOOL_PROFILES } from "./tool-profiles.mjs";
 
-export const DEFAULT_PRE_TOOL_USE_MATCHER = "Bash|Write|Edit|NotebookEdit";
+const SRC_DIR = dirname(fileURLToPath(import.meta.url));
+
+/**
+ * Default PreToolUse matcher covers all non-read tools (write, exec, network, delegation, MCP)
+ * while letting pure read-only tools (Read, Glob, Grep — allowed by every role profile) skip
+ * per-call Node hook startup overhead. Pass `{ allTools: true }` to match every tool (`""`).
+ */
+export const DEFAULT_PRE_TOOL_USE_MATCHER =
+  "Bash|Write|Edit|NotebookEdit|WebFetch|WebSearch|Agent|mcp__.*";
 export const DEFAULT_ROLE_TOOLS = ["Read", "Glob", "Grep"];
 
 // ── Hook script generators ────────────────────────────────────────────────────
 
 /**
  * Generate the settings.json hooks configuration.
- * Each hook is a shell command that runs a Node script from .claude/hooks/.
- *
- * Defaults PreToolUse matcher to write tools ("Bash|Write|Edit|NotebookEdit") so read-only
- * tool calls avoid per-call Node process startup overhead. Pass `{ allTools: true }` to match
- * every tool (`""`).
  *
  * @param {object} [opts]
  * @param {boolean} [opts.allTools] - When true, set PreToolUse matcher to "" (all tools)
@@ -97,139 +102,178 @@ export function generateHooksConfig(opts = {}) {
 
 // ── Session state ─────────────────────────────────────────────────────────────
 
-const SESSION_STATE_FILE = ".claude/hooks/session-state.json";
 const _sessionStateCache = new Map();
 const _toolContractsCache = new Map();
 
 function cloneSessionState(defaults, parsed) {
   const merged = { ...defaults, ...parsed };
+  delete merged._integrity;
   merged.toolsUsed = Array.isArray(merged.toolsUsed) ? [...merged.toolsUsed] : [];
   return merged;
 }
 
 /**
- * One-time stderr warning (marker-file throttled, same contract as the generated PreToolUse hook).
- * Degraded hook behavior must be visible, but must not spam every call.
+ * Read and verify session state with explicit corruption status.
+ * Caches verified reads keyed by (resolvedPath, mtimeMs, size).
+ * Never caches corrupt reads and never overwrites corrupt files.
+ * @param {string} cwd
+ * @returns {{ exists: boolean, corrupt: boolean, reason?: string, detail?: string, state: object|null }}
  */
-function warnOnce(cwd, key, message) {
-  let line = "[role-os hook] " + message;
+export function readSessionState(cwd) {
+  const path = resolve(cwd, SESSION_STATE_FILE);
+  const defaults = defaultSessionState();
+  let st;
   try {
-    const dir = join(cwd, ".claude", "hooks");
-    mkdirSync(dir, { recursive: true });
-    const marker = join(dir, "." + key + ".warned");
-    if (existsSync(marker)) return;
-    writeFileSync(marker, new Date().toISOString() + " " + message + "\n");
+    st = statSync(path);
   } catch (err) {
-    line += " (warn-marker write failed: " + err.message + ")";
+    _sessionStateCache.delete(path);
+    if (err && err.code === "ENOENT") {
+      return { exists: false, corrupt: false, state: defaults };
+    }
+    return {
+      exists: true,
+      corrupt: true,
+      reason: "read_error",
+      detail: err && err.message ? err.message : String(err),
+      state: null,
+    };
   }
-  process.stderr.write(line + "\n");
+
+  const cached = _sessionStateCache.get(path);
+  if (cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size) {
+    return { exists: true, corrupt: false, state: cloneSessionState(defaults, cached.value) };
+  }
+
+  const verified = readVerifiedSessionState(cwd);
+  if (verified.corrupt) {
+    _sessionStateCache.delete(path);
+    return verified;
+  }
+  if (verified.exists && verified.stat) {
+    _sessionStateCache.set(path, {
+      mtimeMs: verified.stat.mtimeMs,
+      size: verified.stat.size,
+      value: cloneSessionState(defaults, verified.state),
+    });
+  }
+  return {
+    exists: verified.exists,
+    corrupt: false,
+    state: cloneSessionState(defaults, verified.state || {}),
+  };
 }
 
 /**
- * Read or create session state. Caches parsed JSON keyed by (resolvedPath, mtimeMs, size)
+ * Read or create session state. Caches verified parsed JSON keyed by (resolvedPath, mtimeMs, size)
  * and always returns a fresh copy so caller mutations never corrupt cached state.
  * @param {string} cwd
  * @returns {object}
  */
 export function getSessionState(cwd) {
-  const path = resolve(cwd, SESSION_STATE_FILE);
-  const defaults = {
-    sessionId: null,
-    routeCardPresent: false,
-    activeRole: null,
-    activePack: null,
-    toolsUsed: [],
-    promptCount: 0,
-    substantivePrompts: 0,
-    outcomeRecorded: false,
-    startedAt: null,
-  };
-  let st;
-  try {
-    st = statSync(path);
-  } catch {
-    _sessionStateCache.delete(path);
-    return defaults;
-  }
-  const cached = _sessionStateCache.get(path);
-  if (cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size) {
-    return cloneSessionState(defaults, cached.value);
-  }
-  try {
-    const parsed = JSON.parse(readFileSync(path, "utf-8"));
-    // Merge over the default shape: a PARTIAL state file (e.g. created from {} by the generated
-    // prompt-submit script when SessionStart never ran) must not crash the library hook functions
-    // — the generated scripts guard field-by-field; the library tolerates the same files.
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      _sessionStateCache.set(path, { mtimeMs: st.mtimeMs, size: st.size, value: parsed });
-      return cloneSessionState(defaults, parsed);
-    }
-    _sessionStateCache.delete(path);
-  } catch {
-    _sessionStateCache.delete(path);
+  const res = readSessionState(cwd);
+  if (res.corrupt) {
     warnOnce(
       cwd,
       "session-state-unreadable",
-      "session-state.json was unreadable — continuing with defaults. Delete or restore .claude/hooks/session-state.json so route-card reminders reflect real session state.",
+      `session-state.json failed integrity/parse check (${res.detail || res.reason}) — delete or restore .claude/hooks/session-state.json.`,
     );
+    return defaultSessionState();
   }
-  return defaults;
+  return res.state;
 }
 
 /**
- * Save session state (tmp + rename). On rename failure the previous file is kept.
+ * Save signed session state atomically (unique tmp + rename with Windows fallback).
  * @param {string} cwd
  * @param {object} state
  */
 export function saveSessionState(cwd, state) {
-  const dir = join(cwd, ".claude", "hooks");
-  mkdirSync(dir, { recursive: true });
   const target = resolve(cwd, SESSION_STATE_FILE);
-  const tmp = target + ".tmp";
-  writeFileSync(tmp, JSON.stringify(state, null, 2));
-  try {
-    renameSync(tmp, target);
-  } catch (err) {
-    try { unlinkSync(tmp); } catch { /* leftover tmp is harmless; previous file kept */ }
-    throw err;
-  }
+  const merged = { ...defaultSessionState(), ...state };
+  delete merged._integrity;
+  merged.toolsUsed = Array.isArray(merged.toolsUsed) ? [...merged.toolsUsed] : [];
+  writeVerifiedSessionState(cwd, merged);
   try {
     const st = statSync(target);
     _sessionStateCache.set(target, {
       mtimeMs: st.mtimeMs,
       size: st.size,
-      value: { ...state, toolsUsed: Array.isArray(state.toolsUsed) ? [...state.toolsUsed] : [] },
+      value: { ...merged, toolsUsed: [...merged.toolsUsed] },
     });
   } catch {
     _sessionStateCache.delete(target);
   }
 }
 
+/**
+ * Synchronize `activeRole`, `activePack`, and `runId` into signed session state.
+ * Preserves existing session counters (`toolsUsed`, `promptCount`, `routeCardPresent`, etc.).
+ * If existing state is corrupt, refuses to clobber it silently unless `opts.recover` is true.
+ *
+ * @param {string} cwd
+ * @param {{ activeRole?: string|null, activePack?: string|null, runId?: string|null }} patch
+ * @param {object} [opts]
+ * @returns {boolean} true if state was updated
+ */
+export function syncActiveRole(cwd, { activeRole = null, activePack = null, runId = null } = {}, opts = {}) {
+  if (!cwd) return false;
+  const current = readSessionState(cwd);
+  if (current.corrupt && !opts.recover) {
+    warnOnce(
+      cwd,
+      "session-state-unreadable",
+      `Refusing to overwrite corrupt session-state.json while syncing activeRole (${current.detail || current.reason}).`,
+    );
+    return false;
+  }
+  const base = current.state || defaultSessionState();
+  const next = {
+    ...base,
+    activeRole: activeRole || null,
+    activePack: activePack || null,
+    runId: runId || null,
+  };
+  saveSessionState(cwd, next);
+  return true;
+}
+
 // ── Hook logic ────────────────────────────────────────────────────────────────
 
 /**
  * SessionStart hook logic.
- * Establishes session contract, checks for existing route artifacts.
+ * Establishes session contract, honors `ROLEOS_ACTIVE_ROLE` and preserves any active role.
  *
  * @param {object} input - Hook input (session_id, cwd, etc.)
  * @returns {{ addContext?: string }}
  */
 export function onSessionStart(input) {
   const cwd = input.cwd || process.cwd();
-  const state = getSessionState(cwd);
+  const existing = readSessionState(cwd);
+  const prevState = existing.corrupt ? defaultSessionState() : existing.state;
+  const envRole = typeof process.env.ROLEOS_ACTIVE_ROLE === "string" && process.env.ROLEOS_ACTIVE_ROLE.trim()
+    ? process.env.ROLEOS_ACTIVE_ROLE.trim()
+    : null;
+  const envPack = typeof process.env.ROLEOS_ACTIVE_PACK === "string" && process.env.ROLEOS_ACTIVE_PACK.trim()
+    ? process.env.ROLEOS_ACTIVE_PACK.trim()
+    : null;
 
-  state.sessionId = input.session_id || `session-${Date.now()}`;
-  state.startedAt = new Date().toISOString();
-  state.routeCardPresent = false;
-  state.promptCount = 0;
-  state.substantivePrompts = 0;
-  state.outcomeRecorded = false;
+  const state = {
+    ...defaultSessionState(),
+    sessionId: input.session_id || `session-${Date.now()}`,
+    startedAt: new Date().toISOString(),
+    routeCardPresent: false,
+    activeRole: envRole || prevState.activeRole || null,
+    activePack: envPack || prevState.activePack || null,
+    runId: prevState.runId || null,
+    toolsUsed: [],
+    promptCount: 0,
+    substantivePrompts: 0,
+    outcomeRecorded: false,
+  };
 
   saveSessionState(cwd, state);
 
-  // Check if Role OS is initialized
   const hasRoleOs = existsSync(join(cwd, ".claude", "agents"));
-
   if (hasRoleOs) {
     return {
       addContext: "Role OS is active in this repo. For non-trivial tasks, run /roleos-route to produce a route card before beginning work. The route card proves the task was classified and the right team was chosen.",
@@ -242,27 +286,40 @@ export function onSessionStart(input) {
 /**
  * UserPromptSubmit hook logic.
  * Detects substantial prompts and warns if no route artifact exists.
+ * Never overwrites a corrupt session-state.json file.
  *
  * @param {object} input - { prompt, session_id, cwd }
  * @returns {{ addContext?: string, block?: { reason: string } }}
  */
 export function onPromptSubmit(input) {
   const cwd = input.cwd || process.cwd();
-  const state = getSessionState(cwd);
+  const loaded = readSessionState(cwd);
   const prompt = input.prompt || "";
 
+  if (loaded.corrupt) {
+    warnOnce(
+      cwd,
+      "session-state-unreadable",
+      `session-state.json failed integrity/parse check (${loaded.detail || loaded.reason}) — leaving file untouched for inspection.`,
+    );
+    return {};
+  }
+
+  const state = loaded.state;
   state.promptCount++;
 
-  // Classify as substantial if > 50 chars and contains action words
   const isSubstantial = prompt.length > 50 && /\b(implement|add|fix|build|create|refactor|review|ship|deploy|test|write|update|change|remove|migrate)\b/i.test(prompt);
 
   if (isSubstantial) {
     state.substantivePrompts++;
   }
 
-  saveSessionState(cwd, state);
+  try {
+    saveSessionState(cwd, state);
+  } catch (err) {
+    warnOnce(cwd, "session-state-write-error", `Could not save session-state.json (${err && err.message ? err.message : String(err)}).`);
+  }
 
-  // If this is the 2nd+ substantial prompt without a route card, remind
   if (isSubstantial && state.substantivePrompts >= 2 && !state.routeCardPresent) {
     return {
       addContext: "Note: This is a substantial task and no Role OS route card has been produced yet. Consider running /roleos-route to classify the task and choose the right team. A route card ensures the work is staffed correctly.",
@@ -275,10 +332,7 @@ export function onPromptSubmit(input) {
 const TOOL_CONTRACTS_FILE = ".claude/role-os/tool-contracts.json";
 
 /**
- * Load the Tool-Call Conformance contract catalog from the repo (the rollout's per-tool knowledge base):
- * { "<tool_name>": { contract, params, constraints, state_struct? } }. Fail-safe — a missing or malformed
- * file yields {} (conformance simply does not run), so this never breaks a tool call.
- * Caches parsed JSON keyed by (resolvedPath, mtimeMs, size).
+ * Load the Tool-Call Conformance contract catalog from the repo. Fail-safe — advisory only.
  * @param {string} cwd
  * @returns {Record<string, object>}
  */
@@ -308,9 +362,6 @@ export function loadToolContracts(cwd) {
 
 /**
  * Enforce the active role's tool envelope against `TOOL_PROFILES`.
- * - When `activeRole` is null/undefined/empty, skip role filtering (`{ allowed: true }`).
- * - When `activeRole` is set, look up `TOOL_PROFILES[activeRole]` via `Object.hasOwn`;
- *   unknown roles fail closed to `["Read", "Glob", "Grep"]` (matching `src/dispatch.mjs`).
  *
  * @param {string|null|undefined} activeRole
  * @param {string} toolName
@@ -334,10 +385,7 @@ export function checkRoleEnvelope(activeRole, toolName) {
 }
 
 /**
- * Deterministic conformance ADVISORY for a tool call — wedge #1's live seam. Runs the schema floor
- * (L1-L3) + the computable contract floor (L4) against the catalogued tool. Returns an advisory string
- * only when the floor PROVES a violation; otherwise null. Never throws, never denies — the watcher is
- * advisory + fail-open by design (a false "conformant" is the costly error, never a blocked good call).
+ * Deterministic conformance ADVISORY for a tool call — advisory + fail-open by design.
  */
 export function conformanceAdvisory(cwd, toolName, toolInput, opts = {}) {
   try {
@@ -350,42 +398,67 @@ export function conformanceAdvisory(cwd, toolName, toolInput, opts = {}) {
     if (!v.length) return null;
     return `Tool-Call Conformance (advisory): the "${toolName}" call appears NONCONFORMANT — ${v.join("; ")}. The deterministic floor proved this; review before relying on the result.`;
   } catch {
-    return null; // a hook must never break a tool call
+    return null;
   }
 }
 
 /**
  * PreToolUse hook logic.
- * Enforces the active role's tool envelope (`TOOL_PROFILES`) and the opt-in capability gate
- * (both fail-closed), records tool usage, flags write tools without a route card, and (wedge #1)
- * attaches an ADVISORY Tool-Call Conformance verdict from the deterministic floor when the tool
- * is catalogued.
+ * Enforces:
+ *   1. Unconditional Role OS control-file protection (fail-closed)
+ *   2. Fail-closed session-state integrity check (refuses non-read tools when corrupt; never clobbers)
+ *   3. Role tool envelope (`TOOL_PROFILES`, fail-closed whenever `activeRole` is set)
+ *   4. Opt-in capability gate (`ROLEOS_CAPABILITY_GATE`, fail-closed)
+ *   5. Advisory route-card + Tool-Call Conformance floor (fail-open)
  *
  * @param {object} input - { tool_name, tool_input, session_id, cwd }
- * @param {object} [opts] - { toolContracts } to inject a catalog (tests); defaults to loadToolContracts(cwd)
+ * @param {object} [opts]
  * @returns {{ allow?: boolean, deny?: { reason: string }, addContext?: string }}
  */
 export function onPreToolUse(input, opts = {}) {
   const cwd = input.cwd || process.cwd();
-  const state = getSessionState(cwd);
   const toolName = input.tool_name || "";
 
-  // 1. Role tool envelope (fail-closed whenever activeRole is set, even if activePack is null).
+  // 1. Unconditional Role OS control-file write protection (independent of ROLEOS_CAPABILITY_GATE).
+  const controlGuard = checkControlFileProtection(cwd, toolName, input.tool_input);
+  if (controlGuard.denied) {
+    return { deny: { reason: controlGuard.reason } };
+  }
+
+  // 2. Tamper-evident session state load (fail-closed on corruption / integrity failure).
+  const loaded = readSessionState(cwd);
+  if (loaded.corrupt) {
+    if (!DEFAULT_ROLE_TOOLS.includes(toolName)) {
+      return {
+        deny: {
+          reason:
+            `Role OS session state is corrupt or failed integrity verification (${loaded.detail || loaded.reason}). ` +
+            `Failing closed: only ${DEFAULT_ROLE_TOOLS.join(", ")} are permitted until .claude/hooks/session-state.json is repaired or removed.`,
+        },
+      };
+    }
+    return { allow: true };
+  }
+  const state = loaded.state;
+
+  // 3. Role tool envelope (fail-closed whenever activeRole is set, even if activePack is null).
   const envelope = checkRoleEnvelope(state.activeRole, toolName);
   if (!envelope.allowed) {
     return { deny: { reason: envelope.reason } };
   }
 
-  // 2. Capability gate (opt-in via ROLEOS_CAPABILITY_GATE, fail-closed): an irreversible action without
-  // a granted capability (or an agent write to capabilities.json) is DENIED — bounds what a wrong
-  // verdict (honest or adversarial) can DO (POLA / CaMeL). Default OFF => pure no-op.
+  // 4. Capability gate (opt-in via ROLEOS_CAPABILITY_GATE, fail-closed).
   const cap = capabilityGate(cwd, toolName, input.tool_input, opts);
   if (cap.denied) return { deny: { reason: cap.reason } };
 
-  // Record tool usage for permitted calls
+  // Record tool usage for permitted calls (never crashes the hook on transient I/O errors).
   if (toolName && !state.toolsUsed.includes(toolName)) {
     state.toolsUsed.push(toolName);
-    saveSessionState(cwd, state);
+    try {
+      saveSessionState(cwd, state);
+    } catch (err) {
+      warnOnce(cwd, "session-state-write-error", `Could not update session-state.json (${err && err.message ? err.message : String(err)}).`);
+    }
   }
 
   const notes = [];
@@ -442,9 +515,8 @@ export function onStop(input) {
   const cwd = input.cwd || process.cwd();
   const state = getSessionState(cwd);
 
-  // Only enforce on sessions that had substantial work
   if (state.substantivePrompts < 2) {
-    return {}; // Trivial session, let it end
+    return {};
   }
 
   const warnings = [];
@@ -469,17 +541,37 @@ export function onStop(input) {
 // ── Hook script file generators ───────────────────────────────────────────────
 
 /**
- * Generate hook script files for .claude/hooks/.
- * These are the actual scripts that settings.json points to.
+ * Scaffold hook scripts AND co-scaffolded stdlib-only helper modules (`capability-gate.mjs`
+ * and `hook-utils.mjs`) into `.claude/hooks/`.
  *
  * @param {string} cwd
+ * @param {object} [opts]
+ * @param {boolean} [opts.force] - Overwrite existing hook scripts and helper modules
+ * @param {string[]} [opts.contractTools] - Optional pre-computed list of catalogued tools
  * @returns {{ created: string[], skipped: string[] }}
  */
 export function scaffoldHooks(cwd, opts = {}) {
   const created = [];
   const skipped = [];
+  const force = Boolean(opts && opts.force);
   const hooksDir = join(cwd, ".claude", "hooks");
   mkdirSync(hooksDir, { recursive: true });
+
+  // Co-scaffold authoritative stdlib-only helper modules verbatim from src/ so library and
+  // scaffolded hooks always run identical enforcement logic with zero manual escaping/drift.
+  const sharedModules = {
+    "hook-utils.mjs": join(SRC_DIR, "hook-utils.mjs"),
+    "capability-gate.mjs": join(SRC_DIR, "specialist", "capability-gate.mjs"),
+  };
+  for (const [name, srcPath] of Object.entries(sharedModules)) {
+    const destPath = join(hooksDir, name);
+    if (!existsSync(destPath) || force) {
+      copyFileSync(srcPath, destPath);
+      created.push(`.claude/hooks/${name}`);
+    } else {
+      skipped.push(`.claude/hooks/${name}`);
+    }
+  }
 
   const scripts = {
     "session-start.mjs": generateSessionStartScript(),
@@ -491,8 +583,8 @@ export function scaffoldHooks(cwd, opts = {}) {
 
   for (const [name, content] of Object.entries(scripts)) {
     const path = join(hooksDir, name);
-    if (!existsSync(path)) {
-      writeFileSync(path, content);
+    if (!existsSync(path) || force) {
+      writeFileSync(path, content, "utf-8");
       created.push(`.claude/hooks/${name}`);
     } else {
       skipped.push(`.claude/hooks/${name}`);
@@ -504,56 +596,56 @@ export function scaffoldHooks(cwd, opts = {}) {
 
 function generateSessionStartScript() {
   return `#!/usr/bin/env node
-// Role OS SessionStart hook — establishes session contract
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
+// Role OS SessionStart hook — establishes signed session contract
+import { existsSync } from "node:fs";
 import { join } from "node:path";
+import {
+  defaultSessionState,
+  readHookStdin,
+  readVerifiedSessionState,
+  warnOnce,
+  writeVerifiedSessionState,
+} from "./hook-utils.mjs";
 
-let input = {};
-let stdinUnreadable = false;
-try {
-  input = JSON.parse(readFileSync(0, "utf-8").toString() || "{}");
-  if (!input || typeof input !== "object" || Array.isArray(input)) input = {};
-} catch {
-  stdinUnreadable = true;
-  input = {};
-}
+const parsed = readHookStdin();
+const input = parsed.input;
 const cwd = input.cwd || process.cwd();
-const stateDir = join(cwd, ".claude", "hooks");
-mkdirSync(stateDir, { recursive: true });
 
-function warnOnce(key, message) {
-  let line = "[role-os hook] " + message;
-  try {
-    const marker = join(cwd, ".claude", "hooks", "." + key + ".warned");
-    if (existsSync(marker)) return;
-    writeFileSync(marker, new Date().toISOString() + " " + message + "\\n");
-  } catch (err) {
-    line += " (warn-marker write failed: " + err.message + ")";
-  }
-  process.stderr.write(line + "\\n");
+if (!parsed.ok) {
+  warnOnce(cwd, "hook-stdin-unreadable", "SessionStart stdin was unreadable (" + parsed.error + ") — continuing with empty input.");
 }
 
-if (stdinUnreadable) {
-  warnOnce("hook-stdin-unreadable", "SessionStart stdin was unreadable — continuing with empty input. Check the Claude Code hook payload.");
-}
+const existing = readVerifiedSessionState(cwd);
+const prevState = existing.corrupt ? defaultSessionState() : (existing.state || defaultSessionState());
+const envRole = typeof process.env.ROLEOS_ACTIVE_ROLE === "string" && process.env.ROLEOS_ACTIVE_ROLE.trim()
+  ? process.env.ROLEOS_ACTIVE_ROLE.trim()
+  : null;
+const envPack = typeof process.env.ROLEOS_ACTIVE_PACK === "string" && process.env.ROLEOS_ACTIVE_PACK.trim()
+  ? process.env.ROLEOS_ACTIVE_PACK.trim()
+  : null;
 
 const state = {
+  ...defaultSessionState(),
   sessionId: input.session_id || \`session-\${Date.now()}\`,
   startedAt: new Date().toISOString(),
   routeCardPresent: false,
-  activeRole: null,
-  activePack: null,
+  activeRole: envRole || prevState.activeRole || null,
+  activePack: envPack || prevState.activePack || null,
+  runId: prevState.runId || null,
   toolsUsed: [],
   promptCount: 0,
   substantivePrompts: 0,
   outcomeRecorded: false,
 };
 
-writeFileSync(join(stateDir, "session-state.json"), JSON.stringify(state, null, 2));
+try {
+  writeVerifiedSessionState(cwd, state);
+} catch (err) {
+  warnOnce(cwd, "session-state-write-error", "SessionStart could not write session-state.json (" + (err && err.message ? err.message : String(err)) + ").");
+}
 
 const hasRoleOs = existsSync(join(cwd, ".claude", "agents"));
 if (hasRoleOs) {
-  // SessionStart wire protocol (current Claude Code): hookSpecificOutput.additionalContext + exit 0.
   console.log(JSON.stringify({
     hookSpecificOutput: {
       hookEventName: "SessionStart",
@@ -568,46 +660,28 @@ process.exit(0);
 function generatePromptSubmitScript() {
   return `#!/usr/bin/env node
 // Role OS UserPromptSubmit hook — classify before improvising
-import { readFileSync, writeFileSync, existsSync } from "node:fs";
-import { join } from "node:path";
+import {
+  readHookStdin,
+  readVerifiedSessionState,
+  warnOnce,
+  writeVerifiedSessionState,
+} from "./hook-utils.mjs";
 
-let input = {};
-let stdinUnreadable = false;
-try {
-  input = JSON.parse(readFileSync(0, "utf-8").toString() || "{}");
-  if (!input || typeof input !== "object" || Array.isArray(input)) input = {};
-} catch {
-  stdinUnreadable = true;
-  input = {};
-}
+const parsed = readHookStdin();
+const input = parsed.input;
 const cwd = input.cwd || process.cwd();
-const statePath = join(cwd, ".claude", "hooks", "session-state.json");
 
-function warnOnce(key, message) {
-  let line = "[role-os hook] " + message;
-  try {
-    const marker = join(cwd, ".claude", "hooks", "." + key + ".warned");
-    if (existsSync(marker)) return;
-    writeFileSync(marker, new Date().toISOString() + " " + message + "\\n");
-  } catch (err) {
-    line += " (warn-marker write failed: " + err.message + ")";
-  }
-  process.stderr.write(line + "\\n");
+if (!parsed.ok) {
+  warnOnce(cwd, "hook-stdin-unreadable", "UserPromptSubmit stdin was unreadable (" + parsed.error + ") — continuing with empty input.");
 }
 
-if (stdinUnreadable) {
-  warnOnce("hook-stdin-unreadable", "UserPromptSubmit stdin was unreadable — continuing with empty input. Check the Claude Code hook payload.");
+const loaded = readVerifiedSessionState(cwd);
+if (loaded.corrupt) {
+  warnOnce(cwd, "session-state-unreadable", "session-state.json failed integrity/parse check (" + (loaded.detail || loaded.reason) + ") — leaving file untouched for inspection.");
+  process.exit(0);
 }
 
-let state = {};
-if (existsSync(statePath)) {
-  try { state = JSON.parse(readFileSync(statePath, "utf-8")); }
-  catch {
-    warnOnce("session-state-unreadable", "session-state.json was unreadable — continuing with fresh session state. Delete or restore .claude/hooks/session-state.json.");
-    state = {};
-  }
-}
-
+const state = loaded.state;
 const prompt = input.prompt || "";
 state.promptCount = (state.promptCount || 0) + 1;
 
@@ -616,10 +690,13 @@ const isSubstantial = prompt.length > 50 &&
 
 if (isSubstantial) state.substantivePrompts = (state.substantivePrompts || 0) + 1;
 
-writeFileSync(statePath, JSON.stringify(state, null, 2));
+try {
+  writeVerifiedSessionState(cwd, state);
+} catch (err) {
+  warnOnce(cwd, "session-state-write-error", "UserPromptSubmit could not save session-state.json (" + (err && err.message ? err.message : String(err)) + ").");
+}
 
 if (isSubstantial && (state.substantivePrompts || 0) >= 2 && !state.routeCardPresent) {
-  // UserPromptSubmit wire protocol (current Claude Code): hookSpecificOutput.additionalContext + exit 0.
   console.log(JSON.stringify({
     hookSpecificOutput: {
       hookEventName: "UserPromptSubmit",
@@ -637,295 +714,167 @@ export function generatePreToolUseScript(opts = {}) {
     ? JSON.stringify(opts.contractTools)
     : "null";
   return `#!/usr/bin/env node
-// Role OS PreToolUse hook — role tool law (fail-closed) + capability gate (fail-closed) + conformance floor (advisory).
-// SELF-CONTAINED: stdlib-only. A bare role-os import specifier resolves in NO npx/global-install
-// consumer repo (the package has no "exports" self-reference), so the fail-closed role envelope and
-// capability gate logic are INLINED below — security controls must never depend on a best-effort
-// import. Internal failures warn on stderr (once per repo, marker-file throttled); never silent catch.
-import { readFileSync, writeFileSync, existsSync } from "node:fs";
-import { join, posix, resolve } from "node:path";
+// Role OS PreToolUse hook — control-file guard (fail-closed) + signed state & role tool law
+// (fail-closed) + capability gate (fail-closed) + conformance floor (advisory, fail-open).
+// SELF-CONTAINED: stdlib-only via co-scaffolded ./capability-gate.mjs and ./hook-utils.mjs.
+import { readFileSync, existsSync } from "node:fs";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { capabilityGate, checkControlFileProtection } from "./capability-gate.mjs";
+import {
+  readHookStdin,
+  readVerifiedSessionState,
+  warnOnce,
+  writeVerifiedSessionState,
+} from "./hook-utils.mjs";
 
-let input = {};
-let stdinUnreadable = false;
-try {
-  input = JSON.parse(readFileSync(0, "utf-8").toString() || "{}");
-  if (!input || typeof input !== "object" || Array.isArray(input)) input = {};
-} catch {
-  stdinUnreadable = true;
-  input = {};
-}
-const cwd = input.cwd || process.cwd();
-const statePath = join(cwd, ".claude", "hooks", "session-state.json");
-const toolName = input.tool_name || "";
-
-// One-time stderr warning: degraded hook behavior must be VISIBLE, but must not spam every call.
-function warnOnce(key, message) {
-  let line = "[role-os hook] " + message;
-  try {
-    const marker = join(cwd, ".claude", "hooks", "." + key + ".warned");
-    if (existsSync(marker)) return; // already surfaced in this repo
-    writeFileSync(marker, new Date().toISOString() + " " + message + "\\n");
-  } catch (err) {
-    line += " (warn-marker write failed: " + err.message + ")";
-  }
-  process.stderr.write(line + "\\n");
-}
-
-if (stdinUnreadable) {
-  warnOnce("hook-stdin-unreadable", "PreToolUse stdin was unreadable — continuing with empty input. Check the Claude Code hook payload.");
-}
-
-// ── Session state + Role envelope (FAIL-CLOSED when activeRole is set) ───────────────────────────
 const ROLE_TOOL_PROFILES = ${profilesJson};
 const DEFAULT_ROLE_TOOLS = ["Read", "Glob", "Grep"];
+const CONTRACT_TOOLS_LIST = ${contractToolsJson};
+const CONTRACT_TOOLS = CONTRACT_TOOLS_LIST ? new Set(CONTRACT_TOOLS_LIST) : null;
 
-let state = {};
-if (existsSync(statePath)) {
-  try {
-    const parsedState = JSON.parse(readFileSync(statePath, "utf-8"));
-    if (parsedState && typeof parsedState === "object" && !Array.isArray(parsedState)) {
-      state = parsedState;
-    }
-  } catch {
-    warnOnce("session-state-unreadable", "session-state.json was unreadable — continuing with fresh session state. Delete or restore .claude/hooks/session-state.json.");
-    state = {};
-  }
-}
-
-if (typeof state.activeRole === "string" && state.activeRole) {
-  const allowedTools = Object.hasOwn(ROLE_TOOL_PROFILES, state.activeRole)
-    ? ROLE_TOOL_PROFILES[state.activeRole]
-    : DEFAULT_ROLE_TOOLS;
-  if (!allowedTools.includes(toolName)) {
+try {
+  const parsed = readHookStdin();
+  if (!parsed.ok) {
     process.stderr.write(
-      'Role envelope: active role "' + state.activeRole + '" is not allowed to use tool "' +
-      toolName + '". Allowed tools: ' + allowedTools.join(", ") + ".\\n"
+      "[role-os hook] PreToolUse stdin was malformed (" + parsed.error + ") — failing closed.\\n"
     );
     process.exit(2);
   }
-}
+  const input = parsed.input;
+  const cwd = input.cwd || process.cwd();
+  const toolName = input.tool_name || "";
 
-// ── Capability gate (opt-in via ROLEOS_CAPABILITY_GATE, FAIL-CLOSED) ─────────────────────────────
-// Inlined gated set + manifest write protection + strict grant law — kept in parity with
-// src/specialist/capability-gate.mjs. Every matched gated action must have a valid grant; any
-// attempt to write/edit/mutate .claude/role-os/capabilities.json is denied while enabled.
-const CAPABILITIES_FILE = ".claude/role-os/capabilities.json";
-const gateEnabled = process.env.ROLEOS_CAPABILITY_GATE === "1" || process.env.ROLEOS_CAPABILITY_GATE === "true";
-if (gateEnabled) {
-  const call = (input.tool_input && typeof input.tool_input === "object") ? input.tool_input : {};
-  const FILE_WRITE_TOOLS = new Set(["Write", "Edit", "NotebookEdit"]);
-  const BASH_WRITE_RE = /(?:^|[\\s\\d&])>>?\\|?|\\b(?:tee|cp|mv|rm|rmdir|unlink|truncate|touch|dd|install|ln|chmod|chown|patch|shred)\\b|\\bsed\\b[^|;&\\n]*(?:\\s-i\\b|--in-place\\b)|\\bperl\\b[^|;&\\n]*\\s-[a-zA-Z]*i|\\b(?:writeFileSync|writeFile|appendFileSync|appendFile|copyFileSync|copyFile|renameSync|rename|rmSync|unlinkSync|openSync|createWriteStream)\\b|\\b(?:node|python|python3|py|ruby|pwsh|powershell|bash|sh)\\b[^|;&\\n]*(?:-[ec]|-Command)\\b|\\b(?:Set-Content|Add-Content|Out-File|Remove-Item|Move-Item|Copy-Item|New-Item)\\b|\\b(?:curl|wget)\\b[^|;&\\n]*(?:-o|-O|--output|--output-document)\\b|\\bgit\\b[^|;&\\n]*(?:checkout|restore|reset|clean|rm|mv|apply)\\b/i;
-
-  function targetsCapabilitiesManifest(rawPath) {
-    if (typeof rawPath !== "string" || !rawPath.trim()) return false;
-    const trimmed = rawPath.trim();
-    const normalizedPosix = posix.normalize(trimmed.replace(/\\\\/g, "/")).replace(/^\\.\\//, "");
-    const lowerPosix = normalizedPosix.toLowerCase();
-    if (lowerPosix === CAPABILITIES_FILE || lowerPosix.endsWith("/" + CAPABILITIES_FILE)) {
-      return true;
-    }
-    const resolvedTarget = resolve(cwd, trimmed).replace(/\\\\/g, "/");
-    const resolvedManifest = resolve(cwd, CAPABILITIES_FILE).replace(/\\\\/g, "/");
-    return process.platform === "win32"
-      ? resolvedTarget.toLowerCase() === resolvedManifest.toLowerCase()
-      : resolvedTarget === resolvedManifest;
-  }
-
-  let targetsManifest = false;
-  if (FILE_WRITE_TOOLS.has(toolName)) {
-    targetsManifest = [call.file_path, call.path, call.notebook_path].some((p) => targetsCapabilitiesManifest(p));
-  } else if (toolName === "Bash" && typeof call.command === "string" && call.command && BASH_WRITE_RE.test(call.command)) {
-    const tokens = call.command.split(/[\\s'"\`()=,;|&<>]+/);
-    for (const tok of tokens) {
-      if (tok && targetsCapabilitiesManifest(tok)) {
-        targetsManifest = true;
-        break;
-      }
-    }
-  }
-  if (targetsManifest) {
-    process.stderr.write(
-      'Capability gate: modifying "' + CAPABILITIES_FILE + '" is forbidden while ROLEOS_CAPABILITY_GATE is enabled. ' +
-      "Agents cannot self-grant capabilities; the director must edit " + CAPABILITIES_FILE + " manually.\\n"
-    );
+  // 1. Unconditional Role OS control-file write protection (independent of ROLEOS_CAPABILITY_GATE).
+  const controlGuard = checkControlFileProtection(cwd, toolName, input.tool_input);
+  if (controlGuard.denied) {
+    process.stderr.write((controlGuard.reason || "Protected Role OS control file cannot be modified.") + "\\n");
     process.exit(2);
   }
 
-  if (toolName === "Bash") {
-    const command = typeof call.command === "string" ? call.command : "";
-    const GATED = [
-      { id: "npm:publish", label: "npm/pnpm/yarn publish", re: /\\b(?:npm|pnpm|yarn)\\b[^|;&\\n]*\\bpublish\\b/ },
-      { id: "pypi:publish", label: "PyPI publish (twine/uv)", re: /\\btwine\\b[^|;&\\n]*\\bupload\\b|\\buv\\b[^|;&\\n]*\\bpublish\\b/ },
-      { id: "gh:release", label: "gh release create", re: /\\bgh\\b[^|;&\\n]*\\brelease\\b[^|;&\\n]*\\bcreate\\b/ },
-      { id: "gh:pr-create", label: "gh pr create", re: /\\bgh\\b[^|;&\\n]*\\bpr\\b[^|;&\\n]*\\bcreate\\b/ },
-      { id: "gh:repo-edit", label: "gh repo edit/delete", re: /\\bgh\\b[^|;&\\n]*\\brepo\\b[^|;&\\n]*\\b(?:edit|delete)\\b/ },
-      { id: "git:push", label: "git push", re: /\\bgit\\b[^|;&\\n]*\\bpush\\b/ },
-      { id: "pages:deploy", label: "GitHub Pages / gh-pages deploy", re: /\\bgh-pages\\b|\\bpages\\b[^|;&\\n]*\\bdeploy\\b/ },
-    ];
-    const matched = command ? GATED.filter((a) => a.re.test(command)) : [];
-    if (matched.length > 0) {
-      let manifest = {};
-      let loadProblem = null;
-      try {
-        const capPath = join(cwd, ".claude", "role-os", "capabilities.json");
-        if (existsSync(capPath)) {
-          const parsed = JSON.parse(readFileSync(capPath, "utf-8"));
-          if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-            const shape = parsed === null ? "null" : Array.isArray(parsed) ? "array" : typeof parsed;
-            loadProblem = "capabilities.json is unparseable: expected a JSON object, got " + shape + " — failing closed";
-          } else {
-            manifest = parsed;
-          }
-        }
-      } catch (err) {
-        // FAIL CLOSED: a gated action whose grant cannot be evaluated is denied, with the cause named.
-        loadProblem = "capabilities.json is unparseable: " + err.message + " — failing closed";
-      }
+  // 2. Signed session state + fail-closed corruption handling (never overwrite corrupt state).
+  const loaded = readVerifiedSessionState(cwd);
+  if (loaded.corrupt) {
+    if (!DEFAULT_ROLE_TOOLS.includes(toolName)) {
+      process.stderr.write(
+        "Role OS session state is corrupt or failed integrity verification (" +
+        (loaded.detail || loaded.reason) +
+        "). Failing closed: only " + DEFAULT_ROLE_TOOLS.join(", ") +
+        " are permitted until .claude/hooks/session-state.json is repaired or removed.\\n"
+      );
+      process.exit(2);
+    }
+    process.exit(0);
+  }
+  const state = loaded.state;
 
-      if (loadProblem) {
-        const first = matched[0];
-        process.stderr.write(
-          'Capability gate: "' + first.label + '" is an irreversible action requiring an explicit grant. ' +
-          loadProblem + ". Repair " + CAPABILITIES_FILE + " so it is valid UTF-8 JSON (an object of action-id grants; no trailing commas).\\n"
-        );
-        process.exit(2);
-      }
+  // 3. Role envelope (FAIL-CLOSED when activeRole is set).
+  if (typeof state.activeRole === "string" && state.activeRole) {
+    const allowedTools = Object.hasOwn(ROLE_TOOL_PROFILES, state.activeRole)
+      ? ROLE_TOOL_PROFILES[state.activeRole]
+      : DEFAULT_ROLE_TOOLS;
+    if (!allowedTools.includes(toolName)) {
+      process.stderr.write(
+        'Role envelope: active role "' + state.activeRole + '" is not allowed to use tool "' +
+        toolName + '". Allowed tools: ' + allowedTools.join(", ") + ".\\n"
+      );
+      process.exit(2);
+    }
+  }
 
-      const now = Date.now();
-      for (const action of matched) {
-        let problem = null;
-        const g = Object.hasOwn(manifest, action.id) ? manifest[action.id] : null;
-        if (!g || typeof g !== "object" || g.granted !== true) {
-          problem = 'No capability "' + action.id + '" is granted in ' + CAPABILITIES_FILE;
-        } else if (Object.hasOwn(g, "expires")) {
-          if (typeof g.expires !== "string") {
-            problem = 'the grant for "' + action.id + '" has an unparseable "expires" value (' + JSON.stringify(g.expires) + ') — an invalid expiry DENIES (fail-closed), it never extends the grant; fix the date';
-          } else {
-            const t = Date.parse(g.expires);
-            if (Number.isNaN(t)) {
-              problem = 'the grant for "' + action.id + '" has an unparseable "expires" value ("' + g.expires + '") — an invalid expiry DENIES (fail-closed), it never extends the grant; fix the date';
-            } else if (t < now) {
-              problem = 'the grant for "' + action.id + '" expired at ' + g.expires;
+  // 4. Capability gate (opt-in via ROLEOS_CAPABILITY_GATE, FAIL-CLOSED).
+  const cap = capabilityGate(cwd, toolName, input.tool_input);
+  if (cap.denied) {
+    process.stderr.write((cap.reason || "Tool call denied by Role OS capability gate.") + "\\n");
+    process.exit(2);
+  }
+
+  if (!Array.isArray(state.toolsUsed)) state.toolsUsed = [];
+  if (toolName && !state.toolsUsed.includes(toolName)) {
+    state.toolsUsed.push(toolName);
+    try {
+      writeVerifiedSessionState(cwd, state);
+    } catch (err) {
+      warnOnce(cwd, "session-state-write-error", "PreToolUse could not save session-state.json (" + (err && err.message ? err.message : String(err)) + ").");
+    }
+  }
+
+  const notes = [];
+  const writeTools = ["Bash", "Write", "Edit", "NotebookEdit"];
+  if (writeTools.includes(toolName) && !state.routeCardPresent && (state.substantivePrompts || 0) >= 2) {
+    notes.push(\`Write tool "\${toolName}" used without route card. Consider /roleos-route.\`);
+  }
+
+  // 5. Tool-Call Conformance floor (advisory, deterministic, fail-open).
+  if (toolName && (!CONTRACT_TOOLS || CONTRACT_TOOLS.has(toolName))) {
+    try {
+      const catPath = join(cwd, ".claude", "role-os", "tool-contracts.json");
+      if (existsSync(catPath)) {
+        const rawCatalog = readFileSync(catPath, "utf-8");
+        if (rawCatalog.includes(JSON.stringify(toolName))) {
+          const catalog = JSON.parse(rawCatalog);
+          const entry = catalog && typeof catalog === "object" && Object.hasOwn(catalog, toolName) ? catalog[toolName] : null;
+          if (entry) {
+            const libPath = join(cwd, "node_modules", "role-os", "src", "specialist", "conformance-consult.mjs");
+            if (!existsSync(libPath)) {
+              warnOnce(cwd, "conformance-lib-unresolvable", "tool-contracts.json catalogs this tool but the role-os library is not installed locally (" + libPath + " not found) — the advisory conformance floor is OFF. Run: npm i -D role-os");
+            } else {
+              const { schemaFloor, contractFloor } = await import(pathToFileURL(libPath).href);
+              const tool = { name: toolName, contract: entry.contract, params: entry.params || [], constraints: entry.constraints || [] };
+              const call = (input.tool_input && typeof input.tool_input === "object") ? input.tool_input : {};
+              const v = [...schemaFloor(tool, call).violations, ...contractFloor(tool, call, entry.state_struct || null).violations];
+              if (v.length) notes.push(\`Tool-Call Conformance (advisory): "\${toolName}" appears NONCONFORMANT — \${v.join("; ")}.\`);
             }
           }
         }
-        if (problem) {
-          process.stderr.write(
-            'Capability gate: "' + action.label + '" is an irreversible action requiring an explicit grant. ' +
-            problem + '. To authorize it, the director adds {"' + action.id + '": {"granted": true, "expires": "YYYY-MM-DD"}} to ' +
-            CAPABILITIES_FILE + '. (The gate enforces only "granted"/"expires" — a grant authorizes ALL matching ' +
-            action.label + ' calls; a "scope" field is informational only.)\\n'
-          );
-          process.exit(2);
-        }
       }
+    } catch (err) {
+      warnOnce(cwd, "conformance-floor-error", "Tool-Call Conformance advisory errored (" + (err && err.message ? err.message : String(err)) + ") — the advisory floor was skipped.");
     }
   }
-}
 
-if (!state.toolsUsed) state.toolsUsed = [];
-if (toolName && !state.toolsUsed.includes(toolName)) {
-  state.toolsUsed.push(toolName);
-  writeFileSync(statePath, JSON.stringify(state, null, 2));
-}
-
-const notes = [];
-const writeTools = ["Bash", "Write", "Edit", "NotebookEdit"];
-if (writeTools.includes(toolName) && !state.routeCardPresent && (state.substantivePrompts || 0) >= 2) {
-  notes.push(\`Write tool "\${toolName}" used without route card. Consider /roleos-route.\`);
-}
-
-// Tool-Call Conformance floor (advisory, deterministic, fail-open). Runs only when this tool has a
-// .claude/role-os/tool-contracts.json catalog entry AND the role-os library is installed where this
-// repo can resolve it (local node_modules). Early tool-name checks skip parsing tool-contracts.json
-// and importing conformance-consult.mjs for uncatalogued tools.
-const CONTRACT_TOOLS_LIST = ${contractToolsJson};
-const CONTRACT_TOOLS = CONTRACT_TOOLS_LIST ? new Set(CONTRACT_TOOLS_LIST) : null;
-if (toolName && (!CONTRACT_TOOLS || CONTRACT_TOOLS.has(toolName))) {
-  try {
-    const catPath = join(cwd, ".claude", "role-os", "tool-contracts.json");
-    if (existsSync(catPath)) {
-      const rawCatalog = readFileSync(catPath, "utf-8");
-      if (rawCatalog.includes(JSON.stringify(toolName))) {
-        const catalog = JSON.parse(rawCatalog);
-        const entry = catalog && typeof catalog === "object" && Object.hasOwn(catalog, toolName) ? catalog[toolName] : null;
-        if (entry) {
-          const libPath = join(cwd, "node_modules", "role-os", "src", "specialist", "conformance-consult.mjs");
-          if (!existsSync(libPath)) {
-            warnOnce("conformance-lib-unresolvable", "tool-contracts.json catalogs this tool but the role-os library is not installed locally (" + libPath + " not found) — the advisory conformance floor is OFF. Run: npm i -D role-os");
-          } else {
-            const { schemaFloor, contractFloor } = await import(pathToFileURL(libPath).href);
-            const tool = { name: toolName, contract: entry.contract, params: entry.params || [], constraints: entry.constraints || [] };
-            const call = (input.tool_input && typeof input.tool_input === "object") ? input.tool_input : {};
-            const v = [...schemaFloor(tool, call).violations, ...contractFloor(tool, call, entry.state_struct || null).violations];
-            if (v.length) notes.push(\`Tool-Call Conformance (advisory): "\${toolName}" appears NONCONFORMANT — \${v.join("; ")}.\`);
-          }
-        }
-      }
-    }
-  } catch (err) {
-    // Advisory stays fail-open (never blocks a call) but never SILENT: surface the failure once.
-    warnOnce("conformance-floor-error", "Tool-Call Conformance advisory errored (" + err.message + ") — the advisory floor was skipped.");
+  if (notes.length) {
+    console.log(JSON.stringify({
+      hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext: notes.join(" ") },
+    }));
   }
+  process.exit(0);
+} catch (err) {
+  process.stderr.write(
+    "[role-os hook] PreToolUse hook failed unexpectedly (" +
+    (err && err.message ? err.message : String(err)) +
+    ") — failing closed.\\n"
+  );
+  process.exit(2);
 }
-
-// PreToolUse wire protocol (current Claude Code): inject advisory context via
-// hookSpecificOutput.additionalContext + exit 0. A bare { addContext } is IGNORED; exit 2 would BLOCK.
-if (notes.length) {
-  console.log(JSON.stringify({
-    hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext: notes.join(" ") },
-  }));
-}
-process.exit(0);
 `;
 }
 
 function generateSubagentStartScript() {
   return `#!/usr/bin/env node
 // Role OS SubagentStart hook — inject role contract
-import { readFileSync, writeFileSync, existsSync } from "node:fs";
-import { join } from "node:path";
+import {
+  readHookStdin,
+  readVerifiedSessionState,
+  warnOnce,
+} from "./hook-utils.mjs";
 
-let input = {};
-let stdinUnreadable = false;
-try {
-  input = JSON.parse(readFileSync(0, "utf-8").toString() || "{}");
-  if (!input || typeof input !== "object" || Array.isArray(input)) input = {};
-} catch {
-  stdinUnreadable = true;
-  input = {};
-}
+const parsed = readHookStdin();
+const input = parsed.input;
 const cwd = input.cwd || process.cwd();
-const statePath = join(cwd, ".claude", "hooks", "session-state.json");
 
-function warnOnce(key, message) {
-  let line = "[role-os hook] " + message;
-  try {
-    const marker = join(cwd, ".claude", "hooks", "." + key + ".warned");
-    if (existsSync(marker)) return;
-    writeFileSync(marker, new Date().toISOString() + " " + message + "\\n");
-  } catch (err) {
-    line += " (warn-marker write failed: " + err.message + ")";
-  }
-  process.stderr.write(line + "\\n");
+if (!parsed.ok) {
+  warnOnce(cwd, "hook-stdin-unreadable", "SubagentStart stdin was unreadable (" + parsed.error + ") — continuing with empty input.");
 }
 
-if (stdinUnreadable) {
-  warnOnce("hook-stdin-unreadable", "SubagentStart stdin was unreadable — continuing with empty input. Check the Claude Code hook payload.");
+const loaded = readVerifiedSessionState(cwd);
+if (loaded.corrupt) {
+  warnOnce(cwd, "session-state-unreadable", "session-state.json failed integrity/parse check (" + (loaded.detail || loaded.reason) + ").");
+  process.exit(0);
 }
 
-let state = {};
-if (existsSync(statePath)) {
-  try { state = JSON.parse(readFileSync(statePath, "utf-8")); }
-  catch {
-    warnOnce("session-state-unreadable", "session-state.json was unreadable — continuing with fresh session state. Delete or restore .claude/hooks/session-state.json.");
-    state = {};
-  }
-}
-
+const state = loaded.state;
 if (state.activeRole) {
-  // SubagentStart wire protocol (current Claude Code): hookSpecificOutput.additionalContext + exit 0.
   console.log(JSON.stringify({
     hookSpecificOutput: {
       hookEventName: "SubagentStart",
@@ -940,47 +889,27 @@ process.exit(0);
 function generateStopScript() {
   return `#!/usr/bin/env node
 // Role OS Stop hook — prevent false completion
-import { readFileSync, writeFileSync, existsSync } from "node:fs";
-import { join } from "node:path";
+import {
+  readHookStdin,
+  readVerifiedSessionState,
+  warnOnce,
+} from "./hook-utils.mjs";
 
-let input = {};
-let stdinUnreadable = false;
-try {
-  input = JSON.parse(readFileSync(0, "utf-8").toString() || "{}");
-  if (!input || typeof input !== "object" || Array.isArray(input)) input = {};
-} catch {
-  stdinUnreadable = true;
-  input = {};
-}
+const parsed = readHookStdin();
+const input = parsed.input;
 const cwd = input.cwd || process.cwd();
-const statePath = join(cwd, ".claude", "hooks", "session-state.json");
 
-function warnOnce(key, message) {
-  let line = "[role-os hook] " + message;
-  try {
-    const marker = join(cwd, ".claude", "hooks", "." + key + ".warned");
-    if (existsSync(marker)) return;
-    writeFileSync(marker, new Date().toISOString() + " " + message + "\\n");
-  } catch (err) {
-    line += " (warn-marker write failed: " + err.message + ")";
-  }
-  process.stderr.write(line + "\\n");
+if (!parsed.ok) {
+  warnOnce(cwd, "hook-stdin-unreadable", "Stop stdin was unreadable (" + parsed.error + ") — continuing with empty input.");
 }
 
-if (stdinUnreadable) {
-  warnOnce("hook-stdin-unreadable", "Stop stdin was unreadable — continuing with empty input. Check the Claude Code hook payload.");
+const loaded = readVerifiedSessionState(cwd);
+if (loaded.corrupt) {
+  warnOnce(cwd, "session-state-unreadable", "session-state.json failed integrity/parse check (" + (loaded.detail || loaded.reason) + ").");
+  process.exit(0);
 }
 
-let state = {};
-if (existsSync(statePath)) {
-  try { state = JSON.parse(readFileSync(statePath, "utf-8")); }
-  catch {
-    warnOnce("session-state-unreadable", "session-state.json was unreadable — continuing with fresh session state. Delete or restore .claude/hooks/session-state.json.");
-    state = {};
-  }
-}
-
-// Only enforce on sessions with substantial work
+const state = loaded.state;
 if ((state.substantivePrompts || 0) < 2) process.exit(0);
 
 const warnings = [];
@@ -988,8 +917,6 @@ if (!state.routeCardPresent) warnings.push("No route card produced.");
 if (!state.outcomeRecorded) warnings.push("No outcome artifact recorded.");
 
 if (warnings.length > 0) {
-  // Stop wire protocol (current Claude Code): advisory context via hookSpecificOutput.additionalContext
-  // + exit 0 lets the session end with a note. { decision: "block" } would PREVENT stopping (not wanted here).
   console.log(JSON.stringify({
     hookSpecificOutput: {
       hookEventName: "Stop",

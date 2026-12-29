@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * Specialist runtime state — quota window + shadow-probe counter + halt state.
  *
@@ -20,8 +21,8 @@
  * anti-collapse argument is meant to prevent).
  */
 
-import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, unlinkSync } from "node:fs";
-import { dirname } from "node:path";
+import { readFileSync, existsSync } from "node:fs";
+import { atomicWriteFile } from "../fs-utils.mjs";
 
 export const STATE_SCHEMA = "roleos-specialist-state/v2";
 const STATE_SCHEMA_V1 = "roleos-specialist-state/v1";
@@ -106,29 +107,6 @@ function normalizeDispatchRecord(r) {
   if (typeof r === "number" && Number.isFinite(r)) return { t: r, route: "specialist" };
   if (!r || typeof r !== "object" || typeof r.t !== "number" || !Number.isFinite(r.t)) return null;
   return { t: r.t, route: r.route === "claude" ? "claude" : "specialist" };
-}
-
-/**
- * Atomic JSON write (tmp + rename). A crash mid-write must not leave a truncated
- * target — that is the file loadState would then refuse as STATE_PARSE_ERROR.
- * Unique tmp name so concurrent savers do not clobber each other's staging file.
- */
-function atomicWriteFile(path, contents) {
-  mkdirSync(dirname(path), { recursive: true });
-  const tmp = `${path}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`;
-  writeFileSync(tmp, contents, "utf8");
-  try {
-    renameSync(tmp, path);
-  } catch (err) {
-    // Windows cannot always rename over an existing file.
-    try {
-      if (existsSync(path)) unlinkSync(path);
-      renameSync(tmp, path);
-    } catch (err2) {
-      try { unlinkSync(tmp); } catch { /* leftover tmp is harmless */ }
-      throw err2;
-    }
-  }
 }
 
 export function saveState(path, state) {

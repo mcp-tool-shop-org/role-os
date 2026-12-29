@@ -11,9 +11,8 @@
 
 import { MISSIONS, getMission, validateMission } from "./mission.mjs";
 import { validateArtifact, resolveArtifactContent, warnArtifactValidation } from "./artifacts.mjs";
-import { enforceBuildGate, formatBuildGateStatus } from "./swarm/build-gate.mjs";
+import { enforceBuildGate, enforceBuildGateAsync, formatBuildGateStatus } from "./swarm/build-gate.mjs";
 import { enforceExitCondition } from "./swarm/exit-condition.mjs";
-import { STEP_TRANSITIONS, isValidStepTransition } from "./state-machine.mjs";
 import { recordRunOutcome } from "./calibration.mjs";
 
 let _runCounter = 0;
@@ -355,24 +354,33 @@ export function runCompletionGates(active, artifact, cwd, run) {
 }
 
 /**
- * Complete the current active step with an artifact.
- * @param {MissionRun} run
- * @param {string} artifact - The produced artifact (content or reference)
- * @param {string} [note] - Optional operator note
- * @param {string} [cwd] - Working directory to resolve artifact paths and run the build gate
- * @returns {MissionStep}
+ * Async version of `runCompletionGates`: runs `enforceBuildGateAsync` so lint,
+ * typecheck, and test checks execute concurrently on non-Rust projects.
+ * @param {object} active
+ * @param {string} artifact
+ * @param {string} [cwd]
+ * @param {object} [run]
+ * @returns {Promise<{ validation: object, buildGateResult: object|null, exitConditionResult: object|null }>}
  */
-export function completeStep(run, artifact, note, cwd = process.cwd()) {
-  // Callers that omit cwd are in-memory. They must not write a ledger into
-  // whatever directory the process inherited. The persistent CLI records
-  // through run.mjs, which always passes a project directory.
-  const explicitCwd = arguments.length >= 4;
-  const active = run.steps.find((s) => s.status === "active");
-  if (!active) {
-    throw new Error("No active step to complete");
+export async function runCompletionGatesAsync(active, artifact, cwd, run) {
+  assertGateApproval(active);
+  let exitConditionResult = null;
+  if (active.isGate && active.exitCondition) {
+    exitConditionResult = enforceExitCondition({
+      step: active, run, cwd, artifact,
+    });
   }
+  let buildGateResult = null;
+  if (active.buildGate === true) {
+    buildGateResult = await enforceBuildGateAsync(cwd);
+  }
+  const content = resolveArtifactContent(artifact, cwd);
+  const validation = validateArtifact(active.role, content);
+  return { validation, buildGateResult, exitConditionResult };
+}
 
-  const { validation, buildGateResult, exitConditionResult } = runCompletionGates(active, artifact, cwd, run);
+function finalizeMissionStep(run, active, artifact, note, cwd, explicitCwd, gates) {
+  const { validation, buildGateResult, exitConditionResult } = gates;
   active.artifactValidation = validation;
   if (buildGateResult) active.buildGateResult = buildGateResult;
   if (exitConditionResult && !exitConditionResult.skipped) {
@@ -386,7 +394,6 @@ export function completeStep(run, artifact, note, cwd = process.cwd()) {
   active.note = note || null;
   active.completedAt = new Date().toISOString();
 
-  // Check if all steps are done
   const allDone = run.steps.every((s) => s.status === "completed");
   if (allDone) {
     run.status = "completed";
@@ -395,6 +402,44 @@ export function completeStep(run, artifact, note, cwd = process.cwd()) {
 
   if (explicitCwd) recordMissionOutcome(run, cwd);
   return active;
+}
+
+/**
+ * Complete the current active step with an artifact.
+ * @param {MissionRun} run
+ * @param {string} artifact - The produced artifact (content or reference)
+ * @param {string} [note] - Optional operator note
+ * @param {string} [cwd] - Working directory to resolve artifact paths and run the build gate
+ * @returns {MissionStep}
+ */
+export function completeStep(run, artifact, note, cwd = process.cwd()) {
+  const explicitCwd = arguments.length >= 4;
+  const active = run.steps.find((s) => s.status === "active");
+  if (!active) {
+    throw new Error("No active step to complete");
+  }
+
+  const gates = runCompletionGates(active, artifact, cwd, run);
+  return finalizeMissionStep(run, active, artifact, note, cwd, explicitCwd, gates);
+}
+
+/**
+ * Async version of `completeStep`: awaits `runCompletionGatesAsync` for concurrent build gates.
+ * @param {MissionRun} run
+ * @param {string} artifact
+ * @param {string} [note]
+ * @param {string} [cwd]
+ * @returns {Promise<MissionStep>}
+ */
+export async function completeStepAsync(run, artifact, note, cwd = process.cwd()) {
+  const explicitCwd = arguments.length >= 4;
+  const active = run.steps.find((s) => s.status === "active");
+  if (!active) {
+    throw new Error("No active step to complete");
+  }
+
+  const gates = await runCompletionGatesAsync(active, artifact, cwd, run);
+  return finalizeMissionStep(run, active, artifact, note, cwd, explicitCwd, gates);
 }
 
 /**

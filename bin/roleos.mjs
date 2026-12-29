@@ -1,36 +1,19 @@
 #!/usr/bin/env node
+// @ts-check
 
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { initCommand } from "../src/init.mjs";
-import { packetCommand } from "../src/packet.mjs";
-import { routeCommand } from "../src/route.mjs";
-import { reviewCommand } from "../src/review.mjs";
-import { statusCommand } from "../src/status.mjs";
-import { packsCommand } from "../src/packs-cmd.mjs";
-import { scaffoldClaude, doctor, formatDoctor } from "../src/session.mjs";
-import { artifactsCommand } from "../src/artifacts-cmd.mjs";
-import { missionCommand } from "../src/mission-cmd.mjs";
-import { auditCommand } from "../src/audit-cmd.mjs";
-import { swarmCommand } from "../src/swarm-cmd.mjs";
-import { startCommand } from "../src/entry-cmd.mjs";
-import { verifyCitationsCommand } from "../src/verify-citations-cmd.mjs";
-import { verifyClaimsCommand } from "../src/verify-claims-cmd.mjs";
-import { specialistCommand } from "../src/specialist-cmd.mjs";
-import { crewCommand } from "../src/crew-cmd.mjs";
-import { recipeCommand } from "../src/recipe-cmd.mjs";
-import { juryCommand } from "../src/jury-cmd.mjs";
-import { calibrationCommand } from "../src/calibration-cmd.mjs";
-import {
-  runCommand, resumeCommand, nextCommand, explainCommand,
-  completeCommand, failCommand, retryCommand, rerouteCommand,
-  escalateCommand, blockCommand, reopenCommand, abandonCommand, reportCommand,
-  frictionCommand,
-} from "../src/run-cmd.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const VERSION = JSON.parse(readFileSync(join(__dirname, "..", "package.json"), "utf-8")).version;
+
+let _cachedVersion = null;
+function getVersion() {
+  if (_cachedVersion === null) {
+    _cachedVersion = JSON.parse(readFileSync(join(__dirname, "..", "package.json"), "utf-8")).version;
+  }
+  return _cachedVersion;
+}
 
 function isHelpFlag(arg) {
   return arg === "--help" || arg === "-h";
@@ -38,7 +21,7 @@ function isHelpFlag(arg) {
 
 function helpCatalog() {
   return `
-roleos v${VERSION} — Role OS bootstrap CLI
+roleos v${getVersion()} — Role OS bootstrap CLI
 
 Usage:
   roleos start <task>                 Decide entry path: mission, pack, or free routing
@@ -137,31 +120,37 @@ function usageLinesFor(verb) {
 }
 
 /**
- * Per-verb help. Swarm/audit already ship cmdHelp behind a `help` subcommand —
- * `--help`/`-h` must reach that, never cmdRun.
+ * Per-verb help with on-demand dynamic imports so lightweight verbs never load
+ * unrelated command subtrees.
  */
 async function printVerbHelp(verb, write = console.log) {
   if (verb === "swarm") {
+    const { swarmCommand } = await import("../src/swarm-cmd.mjs");
     await swarmCommand(["help"]);
     return;
   }
   if (verb === "audit") {
+    const { auditCommand } = await import("../src/audit-cmd.mjs");
     await auditCommand(["help"]);
     return;
   }
   if (verb === "specialist") {
+    const { specialistCommand } = await import("../src/specialist-cmd.mjs");
     await specialistCommand(["help"]);
     return;
   }
   if (verb === "recipe") {
+    const { recipeCommand } = await import("../src/recipe-cmd.mjs");
     await recipeCommand(["help"]);
     return;
   }
   if (verb === "jury") {
+    const { juryCommand } = await import("../src/jury-cmd.mjs");
     await juryCommand(["help"]);
     return;
   }
   if (verb === "calibration") {
+    const { calibrationCommand } = await import("../src/calibration-cmd.mjs");
     await calibrationCommand(["help"]);
     return;
   }
@@ -179,12 +168,7 @@ async function printVerbHelp(verb, write = console.log) {
 
 /**
  * Structured error output. Matches shipcheck error shape:
- * code, message, hint, cause?, retryable?
- *
- * Post-verb `--help`/`-h` is intercepted before dispatch (printVerbHelp).
- * `roleos run` with no args prints usage from run-cmd and exits 1.
- * Thrown USER_ERROR stays a JSON blob so `--json` and existing parsers
- * keep a machine-readable stderr.
+ * code, message, hint, retryable.
  */
 function handleError(err) {
   const isUserError = err.exitCode === 1;
@@ -205,6 +189,23 @@ function handleError(err) {
   process.exit(exitCode);
 }
 
+const RUN_VERBS = {
+  run: "runCommand",
+  resume: "resumeCommand",
+  next: "nextCommand",
+  explain: "explainCommand",
+  complete: "completeCommand",
+  fail: "failCommand",
+  retry: "retryCommand",
+  reroute: "rerouteCommand",
+  escalate: "escalateCommand",
+  block: "blockCommand",
+  reopen: "reopenCommand",
+  abandon: "abandonCommand",
+  report: "reportCommand",
+  friction: "frictionCommand",
+};
+
 const command = process.argv[2] || "help";
 const args = process.argv.slice(3);
 
@@ -215,137 +216,137 @@ try {
     process.exit(0);
   }
 
-  switch (command) {
-    case "start":
-      await startCommand(args);
-      break;
-    case "init":
-      if (args[0] === "claude") {
-        const force = args.includes("--force");
-        const result = scaffoldClaude(process.cwd(), { force });
-        if (result.created.length > 0) {
-          console.log(`Created:`);
-          result.created.forEach(f => console.log(`  + ${f}`));
-        }
-        if (result.skipped.length > 0) {
-          console.log(`Skipped:`);
-          result.skipped.forEach(f => console.log(`  ~ ${f}`));
-        }
-        console.log(`\nDone. Claude Code will now use Role OS for routing.\nRun: roleos doctor  to verify.`);
-      } else {
-        await initCommand(args);
+  if (Object.hasOwn(RUN_VERBS, command)) {
+    const runMod = await import("../src/run-cmd.mjs");
+    await runMod[RUN_VERBS[command]](args);
+  } else {
+    switch (command) {
+      case "start": {
+        const { startCommand } = await import("../src/entry-cmd.mjs");
+        await startCommand(args);
+        break;
       }
-      break;
-    case "doctor": {
-      const result = doctor(process.cwd());
-      console.log(formatDoctor(result));
-      if (!result.healthy) process.exit(1);
-      break;
-    }
-    case "packet":
-      await packetCommand(args);
-      break;
-    case "route":
-      await routeCommand(args);
-      break;
-    case "review":
-      await reviewCommand(args);
-      break;
-    case "status":
-      await statusCommand(args);
-      break;
-    case "packs":
-      await packsCommand(args);
-      break;
-    case "artifacts":
-      await artifactsCommand(args);
-      break;
-    case "run":
-      await runCommand(args);
-      break;
-    case "resume":
-      await resumeCommand(args);
-      break;
-    case "next":
-      await nextCommand(args);
-      break;
-    case "explain":
-      await explainCommand(args);
-      break;
-    case "complete":
-      await completeCommand(args);
-      break;
-    case "fail":
-      await failCommand(args);
-      break;
-    case "retry":
-      await retryCommand(args);
-      break;
-    case "reroute":
-      await rerouteCommand(args);
-      break;
-    case "escalate":
-      await escalateCommand(args);
-      break;
-    case "block":
-      await blockCommand(args);
-      break;
-    case "reopen":
-      await reopenCommand(args);
-      break;
-    case "abandon":
-      await abandonCommand(args);
-      break;
-    case "report":
-      await reportCommand(args);
-      break;
-    case "friction":
-      await frictionCommand(args);
-      break;
-    case "audit":
-      await auditCommand(args);
-      break;
-    case "swarm":
-      await swarmCommand(args);
-      break;
-    case "verify-citations":
-      await verifyCitationsCommand(args);
-      break;
-    case "verify-claims":
-      await verifyClaimsCommand(args);
-      break;
-    case "specialist":
-      await specialistCommand(args);
-      break;
-    case "crew":
-      await crewCommand(args);
-      break;
-    case "recipe":
-      await recipeCommand(args);
-      break;
-    case "jury":
-      await juryCommand(args);
-      break;
-    case "calibration":
-      await calibrationCommand(args);
-      break;
-    case "mission":
-      await missionCommand(args);
-      break;
-    case "help":
-    case "--help":
-    case "-h":
-      printHelp();
-      break;
-    case "--version":
-    case "-v":
-      console.log(`roleos v${VERSION}`);
-      break;
-    default: {
-      const err = new Error(`Unknown command: ${command}`);
-      err.exitCode = 1;
-      err.hint = "Run 'roleos help' for usage.";
-      throw err;
+      case "init":
+        if (args[0] === "claude") {
+          const { scaffoldClaude } = await import("../src/session.mjs");
+          const force = args.includes("--force");
+          const result = scaffoldClaude(process.cwd(), { force });
+          if (result.created.length > 0) {
+            console.log(`Created:`);
+            result.created.forEach(f => console.log(`  + ${f}`));
+          }
+          if (result.skipped.length > 0) {
+            console.log(`Skipped:`);
+            result.skipped.forEach(f => console.log(`  ~ ${f}`));
+          }
+          console.log(`\nDone. Claude Code will now use Role OS for routing.\nRun: roleos doctor  to verify.`);
+        } else {
+          const { initCommand } = await import("../src/init.mjs");
+          await initCommand(args);
+        }
+        break;
+      case "doctor": {
+        const { doctor, formatDoctor } = await import("../src/session.mjs");
+        const result = doctor(process.cwd());
+        console.log(formatDoctor(result));
+        if (!result.healthy) process.exit(1);
+        break;
+      }
+      case "packet": {
+        const { packetCommand } = await import("../src/packet.mjs");
+        await packetCommand(args);
+        break;
+      }
+      case "route": {
+        const { routeCommand } = await import("../src/route.mjs");
+        await routeCommand(args);
+        break;
+      }
+      case "review": {
+        const { reviewCommand } = await import("../src/review.mjs");
+        await reviewCommand(args);
+        break;
+      }
+      case "status": {
+        const { statusCommand } = await import("../src/status.mjs");
+        await statusCommand(args);
+        break;
+      }
+      case "packs": {
+        const { packsCommand } = await import("../src/packs-cmd.mjs");
+        await packsCommand(args);
+        break;
+      }
+      case "artifacts": {
+        const { artifactsCommand } = await import("../src/artifacts-cmd.mjs");
+        await artifactsCommand(args);
+        break;
+      }
+      case "audit": {
+        const { auditCommand } = await import("../src/audit-cmd.mjs");
+        await auditCommand(args);
+        break;
+      }
+      case "swarm": {
+        const { swarmCommand } = await import("../src/swarm-cmd.mjs");
+        await swarmCommand(args);
+        break;
+      }
+      case "verify-citations": {
+        const { verifyCitationsCommand } = await import("../src/verify-citations-cmd.mjs");
+        await verifyCitationsCommand(args);
+        break;
+      }
+      case "verify-claims": {
+        const { verifyClaimsCommand } = await import("../src/verify-claims-cmd.mjs");
+        await verifyClaimsCommand(args);
+        break;
+      }
+      case "specialist": {
+        const { specialistCommand } = await import("../src/specialist-cmd.mjs");
+        await specialistCommand(args);
+        break;
+      }
+      case "crew": {
+        const { crewCommand } = await import("../src/crew-cmd.mjs");
+        await crewCommand(args);
+        break;
+      }
+      case "recipe": {
+        const { recipeCommand } = await import("../src/recipe-cmd.mjs");
+        await recipeCommand(args);
+        break;
+      }
+      case "jury": {
+        const { juryCommand } = await import("../src/jury-cmd.mjs");
+        await juryCommand(args);
+        break;
+      }
+      case "calibration": {
+        const { calibrationCommand } = await import("../src/calibration-cmd.mjs");
+        await calibrationCommand(args);
+        break;
+      }
+      case "mission": {
+        const { missionCommand } = await import("../src/mission-cmd.mjs");
+        await missionCommand(args);
+        break;
+      }
+      case "help":
+      case "--help":
+      case "-h":
+        printHelp();
+        break;
+      case "--version":
+      case "-v":
+        console.log(`roleos v${getVersion()}`);
+        break;
+      default: {
+        const err = new Error(`Unknown command: ${command}`);
+        err.exitCode = 1;
+        err.hint = "Run 'roleos help' for usage.";
+        throw err;
+      }
     }
   }
 } catch (err) {

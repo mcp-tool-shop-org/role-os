@@ -16,8 +16,6 @@ import {
   getArtifactContract,
   getHandoffContract,
   formatArtifactValidation,
-  formatPackChain,
-  validatePackChain,
 } from "./artifacts.mjs";
 
 /**

@@ -53,7 +53,7 @@ describe("C2 — pack-level run steps", () => {
         assert.ok(CATALOG_NAMES.has(step.role),
           `${packKey}: step role "${step.role}" must be an exact ROLE_CATALOG name`);
         // Known pre-fix pseudo-role shapes must never reappear.
-        assert.doesNotMatch(step.role, /[()\[\]→×+]/,
+        assert.doesNotMatch(step.role, /[()[\]→×+]/,
           `${packKey}: step role "${step.role}" looks like chainOrder prose`);
       }
     }

@@ -16,12 +16,10 @@ import {
   completeStep,
   failStep,
   recordEscalation,
-  getRunPosition,
-  getArtifactChain,
   generateCompletionReport,
   formatCompletionReport,
 } from "../src/mission-run.mjs";
-import { getMission, suggestMission, validateMission } from "../src/mission.mjs";
+import { suggestMission } from "../src/mission.mjs";
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // TRIAL S1: feature-ship — "Add roleos mission suggest command"

@@ -1,14 +1,18 @@
+// @ts-check
 /**
  * Specialist HTTP client — POST to `<backend_url>/verify` per the Specialist HTTP contract in
  * `starter-pack/policy/specialist-tier.md`.
  *
- * Hides one secret family (Parnas): the vLLM HTTP wire format and the fail-open mapping from
- * (timeout | non-200 | malformed JSON | adapter_id mismatch) to a result the dispatcher can
- * use to fail open without leaking transport details upward.
- *
- * The `httpFn` is injectable so tests do not need a live server. Production default uses the
- * global `fetch` (Node 18+, required by package.json engines).
+ * Security hardening:
+ *   - Enforces `url-policy.mjs` (http/https only, no userinfo/query/fragment, loopback by default
+ *     unless explicitly opted in via `allowedHosts` or `ROLEOS_SPECIALIST_ALLOWED_HOSTS`).
+ *   - Constructs `/verify` via `new URL()` preserving base path prefixes.
+ *   - Disables automatic HTTP redirects (`redirect: "error"`).
+ *   - Enforces bounded response body reads (`DEFAULT_MAX_RESPONSE_BYTES`, 1 MiB default).
+ *   - Preserves fail-open behavior to Claude on validation or transport errors.
  */
+
+import { buildEndpointUrl, DEFAULT_MAX_RESPONSE_BYTES } from "./url-policy.mjs";
 
 /**
  * @typedef {object} SpecialistCallResult
@@ -25,24 +29,86 @@
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 
+async function readBoundedText(res, maxBytes) {
+  const clHeader = res.headers && typeof res.headers.get === "function"
+    ? res.headers.get("content-length")
+    : null;
+  if (clHeader !== null && clHeader !== undefined) {
+    const declared = Number(clHeader);
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      if (res.body && typeof res.body.cancel === "function") {
+        try { await res.body.cancel(); } catch (err) { void err; }
+      }
+      return { ok: false, error: `response_too_large (content-length ${declared} > ${maxBytes})` };
+    }
+  }
+
+  if (res.body && typeof res.body.getReader === "function") {
+    const reader = res.body.getReader();
+    const chunks = [];
+    let total = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const buf = value instanceof Uint8Array ? value : Buffer.from(value);
+        total += buf.byteLength;
+        if (total > maxBytes) {
+          try { await reader.cancel(); } catch (err) { void err; }
+          return { ok: false, error: `response_too_large (${total} > ${maxBytes} bytes)` };
+        }
+        chunks.push(buf);
+      }
+    } finally {
+      try { reader.releaseLock(); } catch (err) { void err; }
+    }
+    const text = Buffer.concat(chunks, total).toString("utf8");
+    return { ok: true, text };
+  }
+
+  if (typeof res.arrayBuffer === "function") {
+    const ab = await res.arrayBuffer();
+    if (ab.byteLength > maxBytes) {
+      return { ok: false, error: `response_too_large (${ab.byteLength} > ${maxBytes} bytes)` };
+    }
+    return { ok: true, text: Buffer.from(ab).toString("utf8") };
+  }
+
+  const text = typeof res.text === "function" ? await res.text() : "";
+  if (Buffer.byteLength(text, "utf8") > maxBytes) {
+    return { ok: false, error: `response_too_large (> ${maxBytes} bytes)` };
+  }
+  return { ok: true, text };
+}
+
 /**
  * Default httpFn: a thin wrapper over global fetch that returns the same shape as the
  * injectable contract — { ok, status, json|null, error|null }.
+ * Blocks HTTP redirects (`redirect: "error"`) and bounds response body size.
  */
-async function defaultHttpFn(url, { method, headers, body, timeoutMs }) {
-  // AbortController is available on Node 18+ (engines: >=18.0.0).
+async function defaultHttpFn(url, { method, headers, body, timeoutMs, maxResponseBytes = DEFAULT_MAX_RESPONSE_BYTES }) {
   const ac = new AbortController();
   const t = setTimeout(() => ac.abort(), timeoutMs);
   try {
-    const res = await fetch(url, { method, headers, body, signal: ac.signal });
+    const res = await fetch(url, {
+      method,
+      headers,
+      body,
+      redirect: "error",
+      signal: ac.signal,
+    });
+    const bodyRes = await readBoundedText(res, maxResponseBytes);
+    if (!bodyRes.ok) {
+      return { ok: false, status: res.status || 0, json: null, error: bodyRes.error };
+    }
     let json = null;
     let parseError = null;
-    try { json = await res.json(); }
+    try { json = JSON.parse(bodyRes.text); }
     catch (err) { parseError = err.message; }
     return { ok: res.ok, status: res.status, json, error: parseError };
   } catch (err) {
-    if (err.name === "AbortError") return { ok: false, status: 0, json: null, error: "timeout" };
-    return { ok: false, status: 0, json: null, error: err.message };
+    if (err && err.name === "AbortError") return { ok: false, status: 0, json: null, error: "timeout" };
+    return { ok: false, status: 0, json: null, error: err && err.message ? err.message : String(err) };
   } finally {
     clearTimeout(t);
   }
@@ -50,8 +116,8 @@ async function defaultHttpFn(url, { method, headers, body, timeoutMs }) {
 
 /**
  * Call the specialist backend. Always returns a result object; never throws on transport
- * failure. A failed call returns `{ ok: false, error, detail }` and the dispatcher fails open
- * to Claude — that's the contract.
+ * or URL-policy failure. A failed call returns `{ ok: false, error, detail }` and the
+ * dispatcher fails open to Claude — that's the contract.
  *
  * @param {object} params
  * @param {string} params.backendUrl
@@ -60,6 +126,8 @@ async function defaultHttpFn(url, { method, headers, body, timeoutMs }) {
  * @param {*}      params.input
  * @param {string} params.traceId
  * @param {number} [params.timeoutMs=10000]
+ * @param {string[]} [params.allowedHosts]
+ * @param {number} [params.maxResponseBytes]
  * @param {Function} [params.httpFn]  injectable for tests: (url, opts) => Promise<{ok,status,json,error}>
  * @returns {Promise<SpecialistCallResult>}
  */
@@ -70,6 +138,8 @@ export async function callSpecialist({
   input,
   traceId,
   timeoutMs = DEFAULT_TIMEOUT_MS,
+  allowedHosts,
+  maxResponseBytes = DEFAULT_MAX_RESPONSE_BYTES,
   httpFn = defaultHttpFn,
 }) {
   if (typeof backendUrl !== "string" || !backendUrl) {
@@ -78,7 +148,17 @@ export async function callSpecialist({
   if (typeof adapterId !== "string" || !adapterId) {
     return { ok: false, error: "no_adapter_id", detail: "adapterId is required" };
   }
-  const url = `${backendUrl.replace(/\/+$/, "")}/verify`;
+
+  const endpoint = buildEndpointUrl(backendUrl, "verify", { allowedHosts });
+  if (!endpoint.ok) {
+    return {
+      ok: false,
+      error: "invalid_backend_url",
+      detail: endpoint.error,
+    };
+  }
+  const url = endpoint.url;
+
   const body = JSON.stringify({ adapter_id: adapterId, role, input, trace_id: traceId });
   const t0 = Date.now();
   const res = await httpFn(url, {
@@ -86,14 +166,19 @@ export async function callSpecialist({
     headers: { "Content-Type": "application/json" },
     body,
     timeoutMs,
+    maxResponseBytes,
   });
   const wireMs = Date.now() - t0;
 
   if (!res.ok) {
-    // Prefer http_<status> when the backend gave us a status (e.g. 500 with no body —
-    // the parse error is incidental, the HTTP status is what matters). Fall back to the
-    // transport error string only when there's no status to report (status === 0 = no
-    // response, e.g. timeout / ECONNREFUSED).
+    if (typeof res.error === "string" && res.error.startsWith("response_too_large")) {
+      return {
+        ok: false,
+        error: "response_too_large",
+        detail: `specialist backend at ${url} exceeded response size limit (${res.error})`,
+        status: res.status || 0,
+      };
+    }
     const error = res.status > 0 ? `http_${res.status}` : (res.error || "transport_error");
     return {
       ok: false,
@@ -110,9 +195,6 @@ export async function callSpecialist({
     return { ok: false, error: "missing_verdict", detail: "backend response had no `verdict` field", status: res.status };
   }
   if (typeof echoedAdapterId !== "string" || echoedAdapterId !== adapterId) {
-    // Adapter-id echo mismatch: the backend served a different adapter than we pinned.
-    // This is a load-bearing safety check — the registry's `adapter_id` is the pin, and a
-    // different adapter could be a different specialist entirely. Fail open.
     return {
       ok: false,
       error: "adapter_id_mismatch",

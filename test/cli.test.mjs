@@ -281,6 +281,20 @@ describe("roleos CLI", () => {
     });
   });
 
+  describe("lazy CLI dispatch (2e8c95a8)", () => {
+    it("bin/roleos.mjs contains zero top-level static imports from ../src/", () => {
+      const src = readFileSync(CLI, "utf-8");
+      assert.doesNotMatch(src, /^\s*import\s+[\s\S]*?from\s+["']\.\.\/src\//m);
+    });
+
+    it("resolves all delegated post-verb --help handlers on demand", () => {
+      for (const verb of ["swarm", "audit", "specialist", "recipe", "jury", "calibration"]) {
+        const out = run([verb, "--help"]);
+        assert.ok(out.trim().length > 20, `expected help text for ${verb} --help`);
+      }
+    });
+  });
+
   describe("init --force", () => {
     it("updates canonical files but protects context/", () => {
       const forceDir = join(TMP, "force-test");

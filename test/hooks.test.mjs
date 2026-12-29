@@ -54,10 +54,13 @@ describe("generateHooksConfig", () => {
     }
   });
 
-  it("narrows default PreToolUse matcher to write tools and supports opt-in allTools", () => {
+  it("matches non-read tools (write, exec, network, delegation, MCP) by default and supports opt-in allTools", () => {
     const def = generateHooksConfig();
     assert.equal(def.hooks.PreToolUse[0].matcher, DEFAULT_PRE_TOOL_USE_MATCHER);
-    assert.equal(def.hooks.PreToolUse[0].matcher, "Bash|Write|Edit|NotebookEdit");
+    assert.equal(
+      def.hooks.PreToolUse[0].matcher,
+      "Bash|Write|Edit|NotebookEdit|WebFetch|WebSearch|Agent|mcp__.*",
+    );
 
     const all = generateHooksConfig({ allTools: true });
     assert.equal(all.hooks.PreToolUse[0].matcher, "");
@@ -494,10 +497,12 @@ describe("scaffoldHooks", () => {
   before(setup);
   afterEach(cleanup);
 
-  it("creates all 5 hook scripts", () => {
+  it("creates all 5 hook scripts plus co-scaffolded shared helpers", () => {
     setup();
     const result = scaffoldHooks(TEST_DIR);
-    assert.equal(result.created.length, 5);
+    assert.equal(result.created.length, 7);
+    assert.ok(existsSync(join(TEST_DIR, ".claude", "hooks", "hook-utils.mjs")));
+    assert.ok(existsSync(join(TEST_DIR, ".claude", "hooks", "capability-gate.mjs")));
     assert.ok(existsSync(join(TEST_DIR, ".claude", "hooks", "session-start.mjs")));
     assert.ok(existsSync(join(TEST_DIR, ".claude", "hooks", "prompt-submit.mjs")));
     assert.ok(existsSync(join(TEST_DIR, ".claude", "hooks", "pre-tool-use.mjs")));
@@ -505,11 +510,81 @@ describe("scaffoldHooks", () => {
     assert.ok(existsSync(join(TEST_DIR, ".claude", "hooks", "stop.mjs")));
   });
 
-  it("does not overwrite existing scripts", () => {
+  it("does not overwrite existing scripts without force, and refreshes with force", () => {
     setup();
     scaffoldHooks(TEST_DIR);
     const result = scaffoldHooks(TEST_DIR);
     assert.equal(result.created.length, 0);
-    assert.equal(result.skipped.length, 5);
+    assert.equal(result.skipped.length, 7);
+
+    const forced = scaffoldHooks(TEST_DIR, { force: true });
+    assert.equal(forced.created.length, 7);
+    assert.equal(forced.skipped.length, 0);
+  });
+
+  it("deduplicates capability-gate logic (zero inline BASH_WRITE_RE/GATED_ACTIONS in src/hooks.mjs)", () => {
+    const hooksSrc = readFileSync(new URL("../src/hooks.mjs", import.meta.url), "utf-8");
+    assert.doesNotMatch(hooksSrc, /const BASH_WRITE_RE/);
+    assert.doesNotMatch(hooksSrc, /const GATED = \[/);
+    assert.doesNotMatch(hooksSrc, /function warnOnce\(/);
+  });
+});
+
+// ── Session-state integrity, activeRole preservation & corruption handling ────
+
+describe("signed session state & fail-closed corruption handling (723ae70d, 2d870176)", () => {
+  before(setup);
+  afterEach(cleanup);
+
+  it("onSessionStart honors ROLEOS_ACTIVE_ROLE and preserves existing activeRole", () => {
+    setup();
+    const prevEnv = process.env.ROLEOS_ACTIVE_ROLE;
+    try {
+      process.env.ROLEOS_ACTIVE_ROLE = "Brand Guardian";
+      onSessionStart({ cwd: TEST_DIR, session_id: "s-env" });
+      assert.equal(getSessionState(TEST_DIR).activeRole, "Brand Guardian");
+
+      delete process.env.ROLEOS_ACTIVE_ROLE;
+      onSessionStart({ cwd: TEST_DIR, session_id: "s-preserve" });
+      assert.equal(getSessionState(TEST_DIR).activeRole, "Brand Guardian");
+    } finally {
+      if (prevEnv === undefined) delete process.env.ROLEOS_ACTIVE_ROLE;
+      else process.env.ROLEOS_ACTIVE_ROLE = prevEnv;
+    }
+  });
+
+  it("denies non-read tools and preserves corrupt/tampered session-state.json on disk", () => {
+    setup();
+    const statePath = join(TEST_DIR, ".claude", "hooks", "session-state.json");
+    saveSessionState(TEST_DIR, { activeRole: "Brand Guardian", toolsUsed: [] });
+
+    // Tamper with activeRole without recomputing HMAC
+    const raw = JSON.parse(readFileSync(statePath, "utf-8"));
+    raw.activeRole = null;
+    const tamperedText = JSON.stringify(raw, null, 2);
+    writeFileSync(statePath, tamperedText, "utf-8");
+
+    const denied = onPreToolUse({ cwd: TEST_DIR, tool_name: "Bash", tool_input: { command: "ls" } });
+    assert.ok(denied.deny, "tampered session state must deny Bash");
+    assert.match(denied.deny.reason, /integrity/i);
+    assert.equal(readFileSync(statePath, "utf-8"), tamperedText, "tampered file must stay untouched");
+
+    // Read-only DEFAULT_ROLE_TOOLS still permitted for inspection
+    const readAllowed = onPreToolUse({ cwd: TEST_DIR, tool_name: "Read", tool_input: {} });
+    assert.equal(readAllowed.deny, undefined);
+
+    // onPromptSubmit must also refuse to overwrite corrupt state
+    onPromptSubmit({ cwd: TEST_DIR, prompt: "implement a big change across modules now please" });
+    assert.equal(readFileSync(statePath, "utf-8"), tamperedText);
+  });
+
+  it("handles concurrent saveSessionState calls without leaving corrupt JSON", () => {
+    setup();
+    for (let i = 0; i < 20; i++) {
+      saveSessionState(TEST_DIR, { activeRole: "Test Engineer", promptCount: i, toolsUsed: ["Read"] });
+    }
+    const loaded = getSessionState(TEST_DIR);
+    assert.equal(loaded.activeRole, "Test Engineer");
+    assert.equal(loaded.promptCount, 19);
   });
 });

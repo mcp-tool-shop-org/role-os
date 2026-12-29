@@ -5,8 +5,8 @@
  * then generates a swarm-manifest.json with non-overlapping domain assignments.
  */
 
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
 
 // ── Repo type detection ───────────────────────────────────────────────────────
 

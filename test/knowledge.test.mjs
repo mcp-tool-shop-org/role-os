@@ -13,7 +13,7 @@ import {
   reconcileEvidenceWithBundle,
   applyFallbackPolicy,
 } from "../src/knowledge/index.mjs";
-import { join, resolve, dirname } from "node:path";
+import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
