@@ -410,4 +410,44 @@ describe("723ae70d + 2d870176 — unconditional control-file guards, fail-closed
       rmSync(freshCwd, { recursive: true, force: true });
     }
   });
+
+  it("R4 (d2e85e65 + 49c25b55): generated and repo hooks block symlink+.., state-key Read, quoted/escaped commands, globs, and vars", () => {
+    saveSessionState(HARD_DIR, { activeRole: null, activePack: null, toolsUsed: [] });
+    const prevKeyDir = process.env.ROLEOS_STATE_KEY_DIR;
+    const keyDir = join(tmpdir(), `roleos-r4-keydir-${process.pid}`);
+    mkdirSync(keyDir, { recursive: true });
+    const keyFile = join(keyDir, "state-key");
+    writeFileSync(keyFile, "1".repeat(64) + "\n", "utf-8");
+    const env = { ROLEOS_CAPABILITY_GATE: "1", ROLEOS_STATE_KEY_DIR: keyDir };
+
+    try {
+      const blocked = [
+        ["Read", { file_path: keyFile }],
+        ["Read", { file_path: "~/.role-os/state-key" }],
+        ["Bash", { command: "cat $ROLEOS_STATE_KEY_DIR/state-key" }],
+        ["Bash", { command: `echo pwn > .cl"au"de/hooks/pre-tool-use.mjs` }],
+        ["Bash", { command: `rm .cl*ude/hooks/*` }],
+        ["Bash", { command: `d=.claude; rm $d/settings.json` }],
+        ["Bash", { command: `g'i't p"u"sh origin main` }],
+        ["Bash", { command: `g\\it push` }],
+        ["Bash", { command: `cmd=npm; $cmd publish` }],
+      ];
+      for (const [toolName, toolInput] of blocked) {
+        const gen = runHook({ hookPath: HARD_HOOK, cwd: HARD_DIR, toolName, toolInput, env });
+        const repo = runHook({ hookPath: REPO_HOOK, cwd: HARD_DIR, toolName, toolInput, env });
+        assert.equal(gen.status, 2, `generated hook must exit 2 for ${toolName} ${JSON.stringify(toolInput)}`);
+        assert.equal(repo.status, 2, `repo hook must exit 2 for ${toolName} ${JSON.stringify(toolInput)}`);
+      }
+
+      // Non-protected Read passes cleanly through both hooks
+      const okGen = runHook({ hookPath: HARD_HOOK, cwd: HARD_DIR, toolName: "Read", toolInput: { file_path: "src/app.mjs" }, env });
+      const okRepo = runHook({ hookPath: REPO_HOOK, cwd: HARD_DIR, toolName: "Read", toolInput: { file_path: "src/app.mjs" }, env });
+      assert.equal(okGen.status, 0, `generated hook should allow non-key Read: ${okGen.stderr}`);
+      assert.equal(okRepo.status, 0, `repo hook should allow non-key Read: ${okRepo.stderr}`);
+    } finally {
+      if (prevKeyDir === undefined) delete process.env.ROLEOS_STATE_KEY_DIR;
+      else process.env.ROLEOS_STATE_KEY_DIR = prevKeyDir;
+      rmSync(keyDir, { recursive: true, force: true });
+    }
+  });
 });

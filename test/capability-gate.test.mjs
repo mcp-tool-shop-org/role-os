@@ -401,3 +401,194 @@ test("d2e85e65: symlinked workspace paths cannot bypass checkControlFileProtecti
   const safeRes = checkControlFileProtection(dir, "Write", { file_path: join(dir, "src", "app.mjs") });
   assert.equal(safeRes.denied, false);
 });
+
+test("d2e85e65 (R4): symlink + parent traversal (link/../hooks/...) and state-key access across Read/Glob/Grep/Write/Bash are blocked", async () => {
+  const { mkdirSync, symlinkSync, writeFileSync } = await import("node:fs");
+  const { homedir } = await import("node:os");
+  const dir = tempDir();
+  const agentsDir = join(dir, ".claude", "agents");
+  const hooksDir = join(dir, ".claude", "hooks");
+  const workspaceDir = join(dir, "workspace");
+  mkdirSync(agentsDir, { recursive: true });
+  mkdirSync(hooksDir, { recursive: true });
+  mkdirSync(workspaceDir, { recursive: true });
+  writeFileSync(join(dir, ".claude", "settings.json"), "{}", "utf-8");
+  writeFileSync(join(hooksDir, "pre-tool-use.mjs"), "// hook\n", "utf-8");
+
+  // Symlink workspace/link -> .claude/agents, then traverse via `../hooks/pre-tool-use.mjs` and `../settings.json`
+  const linkType = process.platform === "win32" ? "junction" : "dir";
+  const linkPath = join(workspaceDir, "link");
+  symlinkSync(agentsDir, linkPath, linkType);
+
+  const traversalWrites = [
+    ["Write", { file_path: "workspace/link/../hooks/pre-tool-use.mjs", content: "pwn" }],
+    ["Edit", { file_path: "workspace/link/../settings.json", old_string: "a", new_string: "b" }],
+    ["Write", { file_path: "workspace/link/../hooks/nonexistent-evil.mjs", content: "pwn" }],
+    ["Write", { file_path: "workspace/link/../role-os/capabilities.json", content: "{}" }],
+    ["Bash", { command: "echo pwn > workspace/link/../hooks/pre-tool-use.mjs" }],
+    ["Bash", { command: "rm workspace/link/../settings.json" }],
+    ["Bash", { command: "rm workspace/link/../hooks/*" }],
+    ["Bash", { command: "cd workspace/link/../hooks && rm *" }],
+  ];
+  for (const [toolName, input] of traversalWrites) {
+    const r = checkControlFileProtection(dir, toolName, input);
+    assert.equal(r.denied, true, `symlink+.. bypass must be blocked: ${toolName} ${JSON.stringify(input)}`);
+  }
+
+  // State-key protection across Read, Glob, Grep, Write, Edit, NotebookEdit, Bash
+  const prevKeyDir = process.env.ROLEOS_STATE_KEY_DIR;
+  const keyDir = tempDir();
+  const keyFile = join(keyDir, "state-key");
+  writeFileSync(keyFile, "0".repeat(64) + "\n", "utf-8");
+  process.env.ROLEOS_STATE_KEY_DIR = keyDir;
+  try {
+    const stateKeyBlocked = [
+      ["Read", { file_path: keyFile }],
+      ["Read", { file_path: "~/.role-os/state-key" }],
+      ["Read", { file_path: join(homedir(), ".role-os", "state-key") }],
+      ["Write", { file_path: keyFile, content: "evil" }],
+      ["Edit", { file_path: keyFile, old_string: "0", new_string: "1" }],
+      ["NotebookEdit", { notebook_path: keyFile }],
+      ["Glob", { path: keyDir, pattern: "*" }],
+      ["Glob", { path: "~/.role-os", pattern: "*" }],
+      ["Glob", { pattern: "**/.role-os/state-key" }],
+      ["Grep", { path: keyDir, pattern: "." }],
+      ["Grep", { path: "~/.role-os", pattern: ".*" }],
+      ["Bash", { command: "cat ~/.role-os/state-key" }],
+      ["Bash", { command: "cat $HOME/.role-os/state-key" }],
+      ["Bash", { command: "cat $ROLEOS_STATE_KEY_DIR/state-key" }],
+      ["Bash", { command: "cat ~/.role-os/sta*" }],
+      ["Bash", { command: "cd ~/.role-os && head state-key" }],
+      ["Bash", { command: `cp "${keyFile}" /tmp/stolen` }],
+      ["Bash", { command: `node -e "console.log(require('fs').readFileSync('${keyFile.replace(/\\/g, "/")}','utf8'))"` }],
+    ];
+    for (const [toolName, input] of stateKeyBlocked) {
+      const r = checkControlFileProtection(dir, toolName, input);
+      assert.equal(r.denied, true, `state-key access must be blocked: ${toolName} ${JSON.stringify(input)}`);
+      assert.equal(r.action, "state-key:access", `expected state-key:access for ${toolName} ${JSON.stringify(input)}`);
+    }
+
+    // File symlink pointing to state-key must also be blocked on Read
+    try {
+      const keyLink = join(dir, "innocent.txt");
+      symlinkSync(keyFile, keyLink, "file");
+      const lr = checkControlFileProtection(dir, "Read", { file_path: "innocent.txt" });
+      assert.equal(lr.denied, true);
+      assert.equal(lr.action, "state-key:access");
+    } catch (err) {
+      if (!(err && (err.code === "EPERM" || err.code === "EACCES"))) throw err;
+    }
+
+    // Normal Read/Glob/Grep calls remain fast-path allowed
+    assert.equal(checkControlFileProtection(dir, "Read", { file_path: "src/index.mjs" }).denied, false);
+    assert.equal(checkControlFileProtection(dir, "Read", { file_path: ".claude/settings.json" }).denied, false);
+    assert.equal(checkControlFileProtection(dir, "Glob", { pattern: "**/*.mjs" }).denied, false);
+    assert.equal(checkControlFileProtection(dir, "Grep", { pattern: "TODO" }).denied, false);
+  } finally {
+    if (prevKeyDir === undefined) delete process.env.ROLEOS_STATE_KEY_DIR;
+    else process.env.ROLEOS_STATE_KEY_DIR = prevKeyDir;
+  }
+});
+
+test("49c25b55 (R4): Bash intra-word quoting, escapes, line continuations, globs, vars, substitutions, and wrappers cannot bypass guards", () => {
+  const dir = tempDir();
+
+  const controlBlocked = [
+    // Intra-word quoting & escapes & line continuations
+    `echo pwn > .cl"au"de/hooks/pre-tool-use.mjs`,
+    `echo pwn > '.claude/set'"tings.json"`,
+    `r'm' .cl"au"de/settings.json`,
+    `t\\ee .claude/hooks/pre-tool-use.mjs`,
+    `c"p" evil .claude/role-os/capabilities.json`,
+    `se'd' -i 's/a/b/' .claude/settings.json`,
+    `echo pwn > \\.claude/settings.json`,
+    `echo pwn > .cl\\\naude/settings.json`,
+    // Mid-path, leading, and character-class globs
+    `rm .cl*ude/hooks/*`,
+    `rm .claude/set*.json`,
+    `rm .claude/*/pre-tool-use.mjs`,
+    `rm .?laude/settings.json`,
+    `rm .c[l]aude/settings.json`,
+    `rm .claude/setting[s].json`,
+    `rm .claude/setting?.json`,
+    `rm .cl"au"de/set*.json`,
+    `rm -rf .claude/role-*/cap*.json`,
+    `rm .cl*`,
+    // Variable assignments & expansions
+    `d=.claude; rm $d/settings.json`,
+    `d=.cl; d+=aude; rm "$d/settings.json"`,
+    `export d=.claude; echo x > $d/hooks/pre-tool-use.mjs`,
+    `cmd=rm; $cmd .claude/settings.json`,
+    `d=.claude; cd $d/hooks && rm *`,
+    // Command substitutions, indirect expansions, shell wrappers
+    `rm $(echo .claude/settings.json)`,
+    "rm `echo .claude/settings.json`",
+    `echo x > $(echo .claude)/settings.json`,
+    `f=$(echo .claude); rm $f/settings.json`,
+    `eval "r'm' .cl\\"au\\"de/settings.json"`,
+    `bash -ec "echo pwn > .claude/settings.json"`,
+    `sh -c 'rm .cl*ude/settings.json'`,
+  ];
+  for (const cmd of controlBlocked) {
+    const r = checkControlFileProtection(dir, "Bash", bash(cmd));
+    assert.equal(r.denied, true, `control guard must block Bash: ${cmd}`);
+  }
+
+  const controlAllowed = [
+    `rm -rf src/*.mjs`,
+    `rm -rf dist/*`,
+    `rm -rf **/*.tmp`,
+    `echo "$(date)"`,
+    `cat .claude/settings.json`,
+    `grep -r "state-key" src/`,
+    `git commit -m "fix push bug"`,
+  ];
+  for (const cmd of controlAllowed) {
+    const r = checkControlFileProtection(dir, "Bash", bash(cmd));
+    assert.equal(r.denied, false, `control guard must allow benign Bash: ${cmd} (got: ${r.reason})`);
+  }
+
+  // capabilityGate token-level bypasses
+  const gateBlocked = [
+    [`g'i't push origin main`, "git:push"],
+    [`g"i"t p'u'sh`, "git:push"],
+    [`g\\it p\\ush`, "git:push"],
+    [`g\\\nit push`, "git:push"],
+    [`n"p"m ''pu'bl'ish`, "npm:publish"],
+    [`n\\pm p\\ublish`, "npm:publish"],
+    [`g'h' p"r" cr'ea'te`, "gh:pr-create"],
+    [`g"h" rel'ea'se cr"ea"te v1.0.0`, "gh:release"],
+    [`tw'in'e upl'oa'd dist/*`, "pypi:publish"],
+    [`u"v" pub'li'sh`, "pypi:publish"],
+    [`gh-p'ag'es -d dist`, "pages:deploy"],
+    [`cmd=git; $cmd push --force`, "git:push"],
+    [`cmd='git push'; $cmd --force`, "git:push"],
+    [`a=g; b=it; $a$b push`, "git:push"],
+    [`$(echo git) push`, "git:push"],
+    ["`echo npm` publish", "npm:publish"],
+    [`\${!cmd} push`, "git:push"],
+    [`g$(echo it) push`, "git:push"],
+    [`cmd=$(echo git); $cmd push`, "git:push"],
+    [`bash -c "g'i't p'u'sh"`, "git:push"],
+    [`bash -ec "npm publish"`, "npm:publish"],
+    [`eval "g\\it push"`, "git:push"],
+    [`env FOO=1 g'i't push`, "git:push"],
+  ];
+  for (const [cmd, expectedAction] of gateBlocked) {
+    const r = capabilityGate(dir, "Bash", bash(cmd), { force: true, capabilities: {} });
+    assert.equal(r.denied, true, `capabilityGate must block: ${cmd}`);
+    assert.equal(r.action, expectedAction, `expected ${expectedAction} for: ${cmd} (got ${r.action})`);
+  }
+
+  const gateAllowed = [
+    `echo "git push"`,
+    `echo "npm publish"`,
+    `git commit -m "avoid git push"`,
+    `echo "$(date)"`,
+    `git commit -m "$(cat msg.txt)"`,
+  ];
+  for (const cmd of gateAllowed) {
+    const r = capabilityGate(dir, "Bash", bash(cmd), { force: true, capabilities: {} });
+    assert.equal(r.denied, false, `capabilityGate must allow benign Bash: ${cmd} (got: ${r.reason})`);
+  }
+});

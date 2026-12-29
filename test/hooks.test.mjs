@@ -54,12 +54,12 @@ describe("generateHooksConfig", () => {
     }
   });
 
-  it("matches non-read tools (write, exec, network, delegation, MCP) by default and supports opt-in allTools", () => {
+  it("matches non-read tools plus Read/Glob/Grep (for state-key protection) by default and supports opt-in allTools", () => {
     const def = generateHooksConfig();
     assert.equal(def.hooks.PreToolUse[0].matcher, DEFAULT_PRE_TOOL_USE_MATCHER);
     assert.equal(
       def.hooks.PreToolUse[0].matcher,
-      "Bash|Write|Edit|NotebookEdit|WebFetch|WebSearch|Agent|mcp__.*",
+      "Bash|Read|Glob|Grep|Write|Edit|NotebookEdit|WebFetch|WebSearch|Agent|mcp__.*",
     );
 
     const all = generateHooksConfig({ allTools: true });

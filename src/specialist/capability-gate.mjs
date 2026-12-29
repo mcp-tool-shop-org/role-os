@@ -2,25 +2,35 @@
 /**
  * Capability gate & Role OS control-file write guard — deterministic least-privilege (POLA).
  *
- * Stdlib-only (`node:fs`, `node:path`) so this module is BOTH the library implementation AND
- * co-scaffolded verbatim into `.claude/hooks/capability-gate.mjs` with zero drift.
+ * Stdlib-only (`node:fs`, `node:os`, `node:path`) so this module is BOTH the library implementation
+ * AND co-scaffolded verbatim into `.claude/hooks/capability-gate.mjs` with zero drift.
  *
  * Two layers:
- *   1. UNCONDITIONAL Role OS control-file protection (`checkControlFileProtection`):
- *      Blocks Write/Edit/NotebookEdit/Bash mutations targeting Role OS hooks, settings,
- *      session state, capability manifests, or their parent directories (`.claude`,
- *      `.claude/hooks`, `.claude/role-os`) even when `ROLEOS_CAPABILITY_GATE` is unset.
- *      Tracks working-directory changes (`cd`, `pushd`, `git -C`) across shell segments.
+ *   1. UNCONDITIONAL Role OS control-file & HMAC state-key protection (`checkControlFileProtection`):
+ *      - Blocks Write/Edit/NotebookEdit/Bash mutations targeting Role OS hooks, settings,
+ *        session state, capability manifests, or their parent directories (`.claude`,
+ *        `.claude/hooks`, `.claude/role-os`) even when `ROLEOS_CAPABILITY_GATE` is unset.
+ *      - Blocks Read/Glob/Grep/Write/Edit/NotebookEdit/Bash access to the out-of-repo HMAC
+ *        session-state signing key file & directory (`ROLEOS_STATE_KEY_DIR/state-key`,
+ *        `~/.role-os/state-key`, `<tmpdir>/role-os-keys[-<uid>]/state-key`).
+ *      - Resolves symlinks component-by-component left-to-right BEFORE collapsing `..`
+ *        (POSIX `realpath` semantics) so symlink + `..` escapes cannot bypass guards.
+ *      - Parses Bash via a linear-time single-pass POSIX tokenizer (no backtracking regexes)
+ *        tracking quotes, escapes, line continuations, variables, `cd`/`pushd`/`git -C`,
+ *        command substitutions, indirect expansions, shell wrappers, and segment globs.
  *   2. OPT-IN irreversible-action capability gate (`capabilityGate`, enabled by
  *      `ROLEOS_CAPABILITY_GATE=1|true`):
- *      FAIL-CLOSED on every matched gated action unless `.claude/role-os/capabilities.json`
- *      has a valid, unexpired grant. Unexpected runtime errors while enabled ALSO fail closed.
+ *      FAIL-CLOSED on every matched gated action evaluated against dequoted/expanded shell
+ *      command tokens unless `.claude/role-os/capabilities.json` has a valid, unexpired grant.
+ *      Unexpected runtime errors while enabled ALSO fail closed.
  */
 
 import { existsSync, lstatSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, posix, resolve } from "node:path";
 
 export const CAPABILITIES_FILE = ".claude/role-os/capabilities.json";
+export const STATE_KEY_FILENAME = "state-key";
 
 export const PROTECTED_CONTROL_FILES = [
   ".claude/hooks/pre-tool-use.mjs",
@@ -42,30 +52,200 @@ export const PROTECTED_CONTROL_DIRS = [
   ".claude/role-os",
 ];
 
+const PROTECTED_PATH_HINTS = [
+  ".claude",
+  "capabilities.json",
+  "settings.json",
+  "settings.local.json",
+  "session-state.json",
+  "pre-tool-use.mjs",
+  "capability-gate.mjs",
+  "hook-utils.mjs",
+  "session-start.mjs",
+  "prompt-submit.mjs",
+  "subagent-start.mjs",
+  "stop.mjs",
+  "state-key",
+  "role-os-keys",
+  ".role-os",
+];
+
+const STATE_KEY_HINTS = [
+  "state-key",
+  "role-os-keys",
+  ".role-os",
+  "roleos_state_key_dir",
+];
+
 const FILE_WRITE_TOOLS = new Set(["Write", "Edit", "NotebookEdit"]);
-const BASH_WRITE_RE =
-  /(?:^|[\s\d&])>>?\|?|\b(?:tee|cp|mv|rm|rmdir|unlink|truncate|touch|dd|install|ln|chmod|chown|patch|shred)\b|\bsed\b[^|;&\n]*(?:\s-i\b|--in-place\b)|\bperl\b[^|;&\n]*\s-[a-zA-Z]*i|\b(?:writeFileSync|writeFile|appendFileSync|appendFile|copyFileSync|copyFile|renameSync|rename|rmSync|unlinkSync|openSync|createWriteStream)\b|\b(?:node|python|python3|py|ruby|pwsh|powershell|bash|sh)\b[^|;&\n]*(?:-[ec]|-Command)\b|\b(?:Set-Content|Add-Content|Out-File|Remove-Item|Move-Item|Copy-Item|New-Item)\b|\b(?:curl|wget)\b[^|;&\n]*(?:-o|-O|--output|--output-document)\b|\bgit\b[^|;&\n]*(?:checkout|restore|reset|clean|rm|mv|apply)\b/i;
+const WRITE_COMMANDS = new Set([
+  "tee",
+  "cp",
+  "mv",
+  "rm",
+  "rmdir",
+  "unlink",
+  "truncate",
+  "touch",
+  "dd",
+  "install",
+  "ln",
+  "chmod",
+  "chown",
+  "patch",
+  "shred",
+  "set-content",
+  "add-content",
+  "out-file",
+  "remove-item",
+  "move-item",
+  "copy-item",
+  "new-item",
+]);
+
+const GIT_WRITE_SUBCOMMANDS = new Set([
+  "checkout",
+  "restore",
+  "reset",
+  "clean",
+  "rm",
+  "mv",
+  "apply",
+]);
+
+const SHELL_WRAPPERS = new Set([
+  "bash",
+  "sh",
+  "zsh",
+  "dash",
+  "ash",
+  "ksh",
+  "pwsh",
+  "powershell",
+]);
+
+const INLINE_INTERPRETERS = new Set([
+  "node",
+  "nodejs",
+  "python",
+  "python3",
+  "py",
+  "ruby",
+  "pwsh",
+  "powershell",
+  "bash",
+  "sh",
+  "zsh",
+  "dash",
+  "ash",
+  "ksh",
+]);
+
+const COMMAND_PREFIX_WRAPPERS = new Set([
+  "env",
+  "command",
+  "builtin",
+  "exec",
+  "nohup",
+  "sudo",
+  "timeout",
+  "xargs",
+]);
+
+const ASSIGNMENT_BUILTINS = new Set([
+  "export",
+  "declare",
+  "local",
+  "typeset",
+  "readonly",
+]);
+
+const INLINE_WRITE_API_TOKENS = [
+  "writefilesync",
+  "writefile",
+  "appendfilesync",
+  "appendfile",
+  "copyfilesync",
+  "copyfile",
+  "renamesync",
+  "rename",
+  "rmsync",
+  "unlinksync",
+  "opensync",
+  "createwritestream",
+];
+
+const GATED_BINARY_NAMES = new Set([
+  "npm",
+  "pnpm",
+  "yarn",
+  "twine",
+  "uv",
+  "gh",
+  "git",
+  "gh-pages",
+]);
+
+const MAX_SYMLINK_HOPS = 32;
+const MAX_SHELL_DEPTH = 4;
+
+// ── Path normalization & POSIX-semantics symlink resolution ──────────────────
 
 function normPosix(p) {
   return posix.normalize(String(p || "").replace(/\\/g, "/")).replace(/^\.\//, "").replace(/\/+$/, "");
 }
 
+function stripWindowsExtendedPrefix(p) {
+  const s = String(p || "");
+  if (s.startsWith("\\\\?\\UNC\\") || s.startsWith("//?/UNC/")) {
+    return "//" + s.slice(8).replace(/\\/g, "/");
+  }
+  if (s.startsWith("\\\\?\\") || s.startsWith("//?/")) {
+    return s.slice(4);
+  }
+  return s;
+}
+
 function samePath(a, b) {
-  const na = String(a).replace(/\\/g, "/").replace(/\/+$/, "");
-  const nb = String(b).replace(/\\/g, "/").replace(/\/+$/, "");
+  const na = stripWindowsExtendedPrefix(a).replace(/\\/g, "/").replace(/\/+$/, "");
+  const nb = stripWindowsExtendedPrefix(b).replace(/\\/g, "/").replace(/\/+$/, "");
   return process.platform === "win32" ? na.toLowerCase() === nb.toLowerCase() : na === nb;
 }
 
 function isInsideDir(candidate, dir) {
-  const nc = String(candidate).replace(/\\/g, "/").replace(/\/+$/, "");
-  const nd = String(dir).replace(/\\/g, "/").replace(/\/+$/, "");
+  const nc = stripWindowsExtendedPrefix(candidate).replace(/\\/g, "/").replace(/\/+$/, "");
+  const nd = stripWindowsExtendedPrefix(dir).replace(/\\/g, "/").replace(/\/+$/, "");
   if (process.platform === "win32") {
-    return nc.toLowerCase() === nd.toLowerCase() || nc.toLowerCase().startsWith(nd.toLowerCase() + "/");
+    const lc = nc.toLowerCase();
+    const ld = nd.toLowerCase();
+    return lc === ld || lc.startsWith(ld + "/");
   }
   return nc === nd || nc.startsWith(nd + "/");
 }
 
-function stripQuotes(s) {
+function foldCase(s) {
+  return process.platform === "win32" ? s.toLowerCase() : s;
+}
+
+function isAsciiLetter(ch) {
+  const code = ch.charCodeAt(0);
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+}
+
+function isAsciiDigit(ch) {
+  const code = ch.charCodeAt(0);
+  return code >= 48 && code <= 57;
+}
+
+function isVarNameStart(ch) {
+  return ch === "_" || isAsciiLetter(ch);
+}
+
+function isVarNameChar(ch) {
+  return ch === "_" || isAsciiLetter(ch) || isAsciiDigit(ch);
+}
+
+function stripOuterQuotes(s) {
   const t = String(s || "").trim();
   if ((t.startsWith('"') && t.endsWith('"')) || (t.startsWith("'") && t.endsWith("'"))) {
     return t.slice(1, -1);
@@ -73,78 +253,178 @@ function stripQuotes(s) {
   return t;
 }
 
-const MAX_SYMLINK_HOPS = 16;
+function expandTilde(raw) {
+  if (raw === "~") {
+    try {
+      return homedir() || raw;
+    } catch {
+      return raw;
+    }
+  }
+  if (raw.startsWith("~/") || raw.startsWith("~\\")) {
+    try {
+      const home = homedir();
+      if (home) return join(home, raw.slice(2));
+    } catch {
+      return raw;
+    }
+  }
+  return raw;
+}
 
 /**
- * Resolve `targetPath` relative to `baseDir` to its canonical real path, resolving
- * the deepest existing ancestor via `realpathSync` and chasing dangling symlinks
- * via `lstatSync` + `readlinkSync` so symlink escapes are caught even when the
- * target leaf does not exist yet.
+ * Split a path into its filesystem root (if absolute) and raw path segments WITHOUT
+ * collapsing `..` or `.`. Normalizes `\` to `/` for cross-platform safety.
  *
+ * @param {string} rawPath
+ * @returns {{ root: string, parts: string[] }}
+ */
+function parseRawPath(rawPath) {
+  const normalized = stripWindowsExtendedPrefix(rawPath).replace(/\\/g, "/");
+  let root = "";
+  let rest = normalized;
+
+  // Windows drive root: `C:/...`
+  if (normalized.length >= 3 && isAsciiLetter(normalized[0]) && normalized[1] === ":" && normalized[2] === "/") {
+    root = normalized.slice(0, 3);
+    rest = normalized.slice(3);
+  } else if (normalized.startsWith("//")) {
+    // UNC path: `//server/share/...`
+    const firstSlash = normalized.indexOf("/", 2);
+    if (firstSlash === -1) {
+      root = normalized + "/";
+      rest = "";
+    } else {
+      const secondSlash = normalized.indexOf("/", firstSlash + 1);
+      if (secondSlash === -1) {
+        root = normalized + "/";
+        rest = "";
+      } else {
+        root = normalized.slice(0, secondSlash + 1);
+        rest = normalized.slice(secondSlash + 1);
+      }
+    }
+  } else if (normalized.startsWith("/")) {
+    root = "/";
+    rest = normalized.slice(1);
+  }
+
+  const parts = rest.split("/").filter((seg) => seg.length > 0);
+  return { root, parts };
+}
+
+/**
+ * Resolve `targetPath` relative to `baseDir` to its canonical real path by walking
+ * segments left-to-right and expanding symlinks via `lstatSync` + `readlinkSync`
+ * BEFORE collapsing `..` (true POSIX `realpath` semantics).
+ *
+ * Handles dangling symlinks, symlinked ancestor directories, relative/absolute
+ * symlink targets containing `..`, Windows junctions, and symlink loops (`ELOOP`).
+ *
+ * @param {string} targetPath
+ * @param {string} [baseDir]
  * @returns {{ path: string | null, loop?: boolean }}
  */
-function resolveCanonicalPath(targetPath, baseDir, depth = 0) {
+export function resolveCanonicalPath(targetPath, baseDir = process.cwd()) {
   if (typeof targetPath !== "string" || !targetPath || targetPath.includes("\0")) {
     return { path: null };
   }
-  const absolute = resolve(baseDir, targetPath);
-  const tail = [];
-  let current = absolute;
 
-  while (true) {
+  const expandedTarget = expandTilde(targetPath);
+  const targetParsed = parseRawPath(expandedTarget);
+
+  let current = "";
+  /** @type {string[]} */
+  let queue;
+
+  if (targetParsed.root) {
+    current = targetParsed.root;
+    queue = [...targetParsed.parts];
+  } else {
+    const baseStr = typeof baseDir === "string" && baseDir ? baseDir : process.cwd();
+    const baseParsed = parseRawPath(baseStr);
+    if (baseParsed.root) {
+      current = baseParsed.root;
+      queue = [...baseParsed.parts, ...targetParsed.parts];
+    } else {
+      const cwdParsed = parseRawPath(process.cwd());
+      current = cwdParsed.root || "/";
+      queue = [...cwdParsed.parts, ...baseParsed.parts, ...targetParsed.parts];
+    }
+  }
+
+  /** @type {string[]} */
+  const tail = [];
+  let hops = 0;
+
+  while (queue.length > 0) {
+    const seg = queue.shift();
+    if (!seg || seg === ".") continue;
+
+    if (seg === "..") {
+      if (tail.length > 0) {
+        tail.pop();
+      } else {
+        const parent = dirname(current);
+        if (parent !== current) current = parent;
+      }
+      continue;
+    }
+
+    if (tail.length > 0) {
+      tail.push(seg);
+      continue;
+    }
+
+    const next = join(current, seg);
     let st;
     try {
-      st = lstatSync(current);
+      st = lstatSync(next);
     } catch (err) {
       const code = err && err.code;
       if (code === "ELOOP") {
         return { path: null, loop: true };
       }
-      if (code === "ENOENT") {
-        const parent = dirname(current);
-        if (parent === current) {
-          return { path: tail.length > 0 ? resolve(current, ...tail) : current };
-        }
-        tail.unshift(current.slice(parent.length).replace(/^[/\\]+/, ""));
-        current = parent;
-        continue;
-      }
-      return { path: tail.length > 0 ? resolve(current, ...tail) : current };
+      tail.push(seg);
+      continue;
     }
 
     if (st.isSymbolicLink()) {
-      try {
-        const real = realpathSync(current);
-        return { path: tail.length > 0 ? resolve(real, ...tail) : real };
-      } catch (err) {
-        if (err && err.code === "ELOOP") {
-          return { path: null, loop: true };
-        }
-        if (depth >= MAX_SYMLINK_HOPS) {
-          return { path: null, loop: true };
-        }
-        try {
-          const linkTarget = readlinkSync(current);
-          const linkDir = dirname(current);
-          const chased = resolveCanonicalPath(linkTarget, linkDir, depth + 1);
-          if (!chased.path) return chased;
-          return { path: tail.length > 0 ? resolve(chased.path, ...tail) : chased.path };
-        } catch (readErr) {
-          if (readErr && readErr.code === "ELOOP") {
-            return { path: null, loop: true };
-          }
-          return { path: tail.length > 0 ? resolve(current, ...tail) : current };
-        }
+      hops++;
+      if (hops > MAX_SYMLINK_HOPS) {
+        return { path: null, loop: true };
       }
+      let linkTarget;
+      try {
+        linkTarget = readlinkSync(next);
+      } catch (readErr) {
+        if (readErr && readErr.code === "ELOOP") {
+          return { path: null, loop: true };
+        }
+        tail.push(seg);
+        continue;
+      }
+      const linkParsed = parseRawPath(linkTarget);
+      if (linkParsed.root) {
+        current = linkParsed.root;
+      }
+      queue = [...linkParsed.parts, ...queue];
+      continue;
     }
 
-    try {
-      const real = realpathSync(current);
-      return { path: tail.length > 0 ? resolve(real, ...tail) : real };
-    } catch {
-      return { path: tail.length > 0 ? resolve(current, ...tail) : current };
-    }
+    current = next;
   }
+
+  // Normalize existing prefix with realpathSync (OS short names, case, macOS firmlinks)
+  // only AFTER all symlinks and `..` segments have been resolved in left-to-right order.
+  try {
+    current = stripWindowsExtendedPrefix(realpathSync(current));
+  } catch {
+    current = stripWindowsExtendedPrefix(current);
+  }
+
+  const finalPath = tail.length > 0 ? join(current, ...tail) : current;
+  return { path: finalPath };
 }
 
 function controlPathCandidates(cwd, rel) {
@@ -156,13 +436,618 @@ function controlPathCandidates(cwd, rel) {
   return [lexical];
 }
 
+// ── HMAC state-key path protection ───────────────────────────────────────────
+
+/**
+ * Return the concrete out-of-repo HMAC state-key file and directory paths matching
+ * `resolveStateSecret()` in `src/hook-utils.mjs` (plus canonical real paths).
+ *
+ * @returns {{ files: string[], dirs: string[] }}
+ */
+export function getStateKeyTargets() {
+  const files = new Set();
+  const dirs = new Set();
+
+  const addDir = (dirRaw) => {
+    if (!dirRaw || typeof dirRaw !== "string" || !dirRaw.trim()) return;
+    const abs = resolve(dirRaw.trim());
+    dirs.add(abs);
+    files.add(join(abs, STATE_KEY_FILENAME));
+    const canon = resolveCanonicalPath(abs, dirname(abs));
+    if (canon.path) {
+      dirs.add(canon.path);
+      files.add(join(canon.path, STATE_KEY_FILENAME));
+    }
+  };
+
+  if (typeof process.env.ROLEOS_STATE_KEY_DIR === "string" && process.env.ROLEOS_STATE_KEY_DIR.trim()) {
+    addDir(process.env.ROLEOS_STATE_KEY_DIR);
+  }
+  try {
+    const home = homedir();
+    if (home) addDir(join(home, ".role-os"));
+  } catch {
+    // ignore homedir failure
+  }
+  if (typeof process.env.HOME === "string" && process.env.HOME.trim()) {
+    addDir(join(process.env.HOME.trim(), ".role-os"));
+  }
+  try {
+    const uid = typeof process.getuid === "function" ? process.getuid() : null;
+    const tmpSubdir = uid !== null ? `role-os-keys-${uid}` : "role-os-keys";
+    addDir(join(tmpdir(), tmpSubdir));
+    // Also cover the non-uid variant in case a test or alternate runtime omits getuid.
+    if (uid !== null) {
+      addDir(join(tmpdir(), "role-os-keys"));
+    }
+  } catch {
+    // ignore tmpdir failure
+  }
+
+  return { files: [...files], dirs: [...dirs] };
+}
+
+function isRoleOsKeysSegment(seg) {
+  const low = seg.toLowerCase();
+  if (low === "role-os-keys") return true;
+  if (!low.startsWith("role-os-keys-")) return false;
+  const suffix = low.slice("role-os-keys-".length);
+  if (suffix.length === 0) return false;
+  for (let i = 0; i < suffix.length; i++) {
+    if (!isAsciiDigit(suffix[i])) return false;
+  }
+  return true;
+}
+
+function checkLexicalStateKeyPath(raw) {
+  const normalized = stripWindowsExtendedPrefix(raw).replace(/\\/g, "/");
+  const segs = normalized.split("/").filter((s) => s.length > 0 && s !== ".");
+  for (let i = 0; i < segs.length; i++) {
+    const low = segs[i].toLowerCase();
+    if (low === ".role-os") {
+      if (i === segs.length - 1) return "~/.role-os";
+      if (segs[i + 1].toLowerCase() === STATE_KEY_FILENAME) return "~/.role-os/state-key";
+    }
+    if (isRoleOsKeysSegment(low)) {
+      if (i === segs.length - 1) return `${segs[i]}`;
+      if (segs[i + 1].toLowerCase() === STATE_KEY_FILENAME) return `${segs[i]}/state-key`;
+    }
+  }
+  return null;
+}
+
+/**
+ * Determine whether `rawPath` targets the out-of-repo HMAC session-state signing key
+ * file or directory (via direct path, `~`, `..`, symlink, or glob).
+ *
+ * @param {string} rawPath
+ * @param {string} [cwd]
+ * @param {string | null} [baseDir]
+ * @param {Token | null} [token]
+ * @returns {string | null}
+ */
+export function matchProtectedStateKeyPath(rawPath, cwd = process.cwd(), baseDir = null, token = null) {
+  if (typeof rawPath !== "string" || !rawPath.trim()) return null;
+  const trimmed = stripOuterQuotes(rawPath);
+  if (!trimmed) return null;
+
+  const expanded = expandTilde(trimmed);
+  const effectiveBase = baseDir || cwd || process.cwd();
+  const targets = getStateKeyTargets();
+
+  const lexHit = checkLexicalStateKeyPath(expanded);
+  if (lexHit) return lexHit;
+
+  const resolvedLex = resolve(effectiveBase, expanded);
+  const canonRes = resolveCanonicalPath(expanded, effectiveBase);
+  if (canonRes.loop) {
+    return null;
+  }
+
+  const candidates = [resolvedLex];
+  if (canonRes.path && !samePath(canonRes.path, resolvedLex)) {
+    candidates.push(canonRes.path);
+    const canonLexHit = checkLexicalStateKeyPath(canonRes.path);
+    if (canonLexHit) return canonLexHit;
+  }
+
+  for (const cand of candidates) {
+    for (const filePath of targets.files) {
+      if (samePath(cand, filePath)) return filePath;
+    }
+    for (const dirPath of targets.dirs) {
+      if (isInsideDir(cand, dirPath)) return dirPath;
+    }
+  }
+
+  // Glob check against state-key files & dirs
+  const hasGlob = token ? token.hasUnquotedGlob : hasRawGlobChars(expanded);
+  if (hasGlob) {
+    const globHit = matchGlobAgainstTargets(
+      token ? token.globChars : stringToGlobChars(expanded),
+      effectiveBase,
+      cwd || effectiveBase,
+      targets.files,
+      targets.dirs,
+      true,
+    );
+    if (globHit) return globHit;
+  }
+
+  return null;
+}
+
+// ── Linear-time glob matcher (zero regex, zero backtracking) ─────────────────
+
+/**
+ * @typedef {{ ch: string, quoted: boolean }} GlobChar
+ * @typedef {{ kind: "lit", ch: string } | { kind: "any" } | { kind: "star" } | { kind: "class", negated: boolean, singles: Set<string>, ranges: Array<[string, string]> }} GlobAtom
+ */
+
+function hasRawGlobChars(s) {
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === "*" || c === "?" || c === "[") return true;
+  }
+  return false;
+}
+
+/**
+ * @param {string} s
+ * @returns {GlobChar[]}
+ */
+function stringToGlobChars(s) {
+  /** @type {GlobChar[]} */
+  const out = [];
+  for (let i = 0; i < s.length; i++) {
+    out.push({ ch: s[i], quoted: false });
+  }
+  return out;
+}
+
+/**
+ * @param {GlobChar[]} chars
+ * @returns {GlobAtom[]}
+ */
+function compileGlobSegment(chars) {
+  /** @type {GlobAtom[]} */
+  const atoms = [];
+  let i = 0;
+  while (i < chars.length) {
+    const { ch, quoted } = chars[i];
+    if (!quoted && ch === "*") {
+      if (atoms.length === 0 || atoms[atoms.length - 1].kind !== "star") {
+        atoms.push({ kind: "star" });
+      }
+      i++;
+      continue;
+    }
+    if (!quoted && ch === "?") {
+      atoms.push({ kind: "any" });
+      i++;
+      continue;
+    }
+    if (!quoted && ch === "[") {
+      let j = i + 1;
+      let negated = false;
+      if (j < chars.length && !chars[j].quoted && (chars[j].ch === "!" || chars[j].ch === "^")) {
+        negated = true;
+        j++;
+      }
+      // Allow literal `]` as first char of class
+      let closeIdx = -1;
+      for (let k = j; k < chars.length; k++) {
+        if (k > j && !chars[k].quoted && chars[k].ch === "]") {
+          closeIdx = k;
+          break;
+        }
+      }
+      if (closeIdx !== -1) {
+        const singles = new Set();
+        /** @type {Array<[string, string]>} */
+        const ranges = [];
+        let m = j;
+        while (m < closeIdx) {
+          if (m + 2 < closeIdx && !chars[m + 1].quoted && chars[m + 1].ch === "-") {
+            const a = foldCase(chars[m].ch);
+            const b = foldCase(chars[m + 2].ch);
+            ranges.push(a <= b ? [a, b] : [b, a]);
+            m += 3;
+          } else {
+            singles.add(foldCase(chars[m].ch));
+            m++;
+          }
+        }
+        atoms.push({ kind: "class", negated, singles, ranges });
+        i = closeIdx + 1;
+        continue;
+      }
+    }
+    atoms.push({ kind: "lit", ch: foldCase(ch) });
+    i++;
+  }
+  return atoms;
+}
+
+/**
+ * @param {GlobAtom} atom
+ * @param {string} ch
+ */
+function atomMatchesChar(atom, ch) {
+  const c = foldCase(ch);
+  if (atom.kind === "lit") return atom.ch === c;
+  if (atom.kind === "any") return true;
+  if (atom.kind === "class") {
+    let hit = atom.singles.has(c);
+    if (!hit) {
+      for (let i = 0; i < atom.ranges.length; i++) {
+        const [lo, hi] = atom.ranges[i];
+        if (c >= lo && c <= hi) {
+          hit = true;
+          break;
+        }
+      }
+    }
+    return atom.negated ? !hit : hit;
+  }
+  return false;
+}
+
+/**
+ * Iterative two-pointer glob segment matcher — zero regex, zero recursion.
+ *
+ * @param {GlobChar[]} segChars
+ * @param {string} targetSeg
+ * @param {boolean} allowLeadingDot
+ */
+function matchGlobSegment(segChars, targetSeg, allowLeadingDot) {
+  if (targetSeg.startsWith(".") && !allowLeadingDot) {
+    const first = segChars[0];
+    if (!first || first.ch !== ".") {
+      return false;
+    }
+  }
+  const atoms = compileGlobSegment(segChars);
+  let ai = 0;
+  let ti = 0;
+  let starAi = -1;
+  let starTi = 0;
+
+  while (ti < targetSeg.length) {
+    if (ai < atoms.length && atoms[ai].kind !== "star" && atomMatchesChar(atoms[ai], targetSeg[ti])) {
+      ai++;
+      ti++;
+    } else if (ai < atoms.length && atoms[ai].kind === "star") {
+      starAi = ai;
+      starTi = ti;
+      ai++;
+    } else if (starAi !== -1) {
+      ai = starAi + 1;
+      starTi++;
+      ti = starTi;
+    } else {
+      return false;
+    }
+  }
+  while (ai < atoms.length && atoms[ai].kind === "star") ai++;
+  return ai === atoms.length;
+}
+
+function isGlobstarSegment(segChars) {
+  return (
+    segChars.length === 2 &&
+    !segChars[0].quoted &&
+    segChars[0].ch === "*" &&
+    !segChars[1].quoted &&
+    segChars[1].ch === "*"
+  );
+}
+
+function segmentHasUnquotedGlob(segChars) {
+  for (let i = 0; i < segChars.length; i++) {
+    const { ch, quoted } = segChars[i];
+    if (!quoted && (ch === "*" || ch === "?" || ch === "[")) return true;
+  }
+  return false;
+}
+
+/**
+ * @param {GlobChar[]} globChars
+ * @returns {{ root: string, segments: GlobChar[][] }}
+ */
+function splitGlobChars(globChars) {
+  // Expand unquoted leading `~` if present
+  let chars = globChars;
+  if (
+    chars.length >= 1 &&
+    !chars[0].quoted &&
+    chars[0].ch === "~" &&
+    (chars.length === 1 || chars[1].ch === "/" || chars[1].ch === "\\")
+  ) {
+    try {
+      const home = homedir();
+      if (home) {
+        /** @type {GlobChar[]} */
+        const homeChars = [];
+        for (let i = 0; i < home.length; i++) {
+          homeChars.push({ ch: home[i], quoted: true });
+        }
+        chars = [...homeChars, ...chars.slice(1)];
+      }
+    } catch {
+      // keep raw
+    }
+  }
+
+  const normalized = chars.map((c) => ({ ch: c.ch === "\\" ? "/" : c.ch, quoted: c.quoted }));
+  let root = "";
+  let start = 0;
+
+  if (
+    normalized.length >= 3 &&
+    isAsciiLetter(normalized[0].ch) &&
+    normalized[1].ch === ":" &&
+    normalized[2].ch === "/"
+  ) {
+    root = normalized[0].ch + ":/";
+    start = 3;
+  } else if (normalized.length >= 1 && normalized[0].ch === "/") {
+    root = "/";
+    start = 1;
+  }
+
+  /** @type {GlobChar[][]} */
+  const segments = [];
+  /** @type {GlobChar[]} */
+  let cur = [];
+  for (let i = start; i < normalized.length; i++) {
+    if (normalized[i].ch === "/") {
+      if (cur.length > 0) {
+        segments.push(cur);
+        cur = [];
+      }
+    } else {
+      cur.push(normalized[i]);
+    }
+  }
+  if (cur.length > 0) segments.push(cur);
+  return { root, segments };
+}
+
+/**
+ * Match segmented glob pattern against segmented target path using iterative two-pointer
+ * `**` globstar matching (zero recursion, zero regex).
+ *
+ * @param {GlobChar[][]} patSegs
+ * @param {string[]} targetSegs
+ * @param {boolean} allowLeadingDot
+ */
+function matchGlobSegments(patSegs, targetSegs, allowLeadingDot) {
+  let pi = 0;
+  let ti = 0;
+  let starPi = -1;
+  let starTi = 0;
+
+  while (ti < targetSegs.length) {
+    if (pi < patSegs.length && isGlobstarSegment(patSegs[pi])) {
+      starPi = pi;
+      starTi = ti;
+      pi++;
+    } else if (pi < patSegs.length && matchGlobSegment(patSegs[pi], targetSegs[ti], allowLeadingDot)) {
+      pi++;
+      ti++;
+    } else if (starPi !== -1) {
+      pi = starPi + 1;
+      starTi++;
+      ti = starTi;
+    } else {
+      return false;
+    }
+  }
+  while (pi < patSegs.length && isGlobstarSegment(patSegs[pi])) pi++;
+  return pi === patSegs.length;
+}
+
+/**
+ * Match a glob pattern (with per-char quote tracking) against concrete protected file/dir
+ * paths. Resolves the longest non-glob prefix via `resolveCanonicalPath` FIRST so patterns
+ * like `workspace/link/../hooks/*` catch symlink + `..` + glob combinations!
+ *
+ * @param {GlobChar[]} globChars
+ * @param {string} baseDir
+ * @param {string} cwd
+ * @param {string[]} targetFiles
+ * @param {string[]} targetDirs
+ * @param {boolean} includeDirs
+ * @returns {string | null}
+ */
+function matchGlobAgainstTargets(globChars, baseDir, cwd, targetFiles, targetDirs, includeDirs) {
+  const { root, segments } = splitGlobChars(globChars);
+  if (segments.length === 0) return null;
+
+  // Split at the FIRST segment containing an unquoted glob metacharacter.
+  let firstGlobIdx = -1;
+  for (let i = 0; i < segments.length; i++) {
+    if (segmentHasUnquotedGlob(segments[i])) {
+      firstGlobIdx = i;
+      break;
+    }
+  }
+  if (firstGlobIdx === -1) return null;
+
+  const prefixSegs = segments.slice(0, firstGlobIdx).map((s) => s.map((c) => c.ch).join(""));
+  const suffixSegs = segments.slice(firstGlobIdx);
+
+  let prefixPath;
+  if (root) {
+    prefixPath = root + prefixSegs.join("/");
+  } else if (prefixSegs.length > 0) {
+    prefixPath = prefixSegs.join("/");
+  } else {
+    prefixPath = ".";
+  }
+
+  const resolvedPrefixRes = resolveCanonicalPath(prefixPath, baseDir || cwd);
+  if (resolvedPrefixRes.loop) return ".claude/* (symlink loop)";
+  const resolvedPrefix = resolvedPrefixRes.path || resolve(baseDir || cwd, prefixPath);
+  const prefixParsed = parseRawPath(resolvedPrefix);
+
+  const fullPatSegs = [
+    ...prefixParsed.parts.map((s) => s.split("").map((ch) => ({ ch, quoted: true }))),
+    ...suffixSegs,
+  ];
+
+  // Be conservative on leading dot when pattern has >= 2 wildcard/suffix segments (e.g. `*/hooks/*`,
+  // `*laude/settings.json`) or when explicitly starting with `.`/`?`/`[` or targeting inside a dir.
+  const firstGlobSeg = suffixSegs[0];
+  const startsWithExplicitDot = firstGlobSeg.length > 0 && firstGlobSeg[0].ch === ".";
+  const startsWithSingleWild = firstGlobSeg.length > 0 && !firstGlobSeg[0].quoted && (firstGlobSeg[0].ch === "?" || firstGlobSeg[0].ch === "[");
+  const allowLeadingDot = startsWithExplicitDot || startsWithSingleWild || suffixSegs.length >= 2;
+
+  const checkCandidate = (candPath, label) => {
+    const cp = parseRawPath(candPath);
+    if (foldCase(cp.root) !== foldCase(prefixParsed.root)) return null;
+    if (matchGlobSegments(fullPatSegs, cp.parts, allowLeadingDot)) {
+      return label;
+    }
+    // Also match when the glob hits a parent directory of a protected file (e.g. `.cl*ude/*` or `.claude/ho*`)
+    if (includeDirs && !fullPatSegs.some(isGlobstarSegment) && cp.parts.length >= fullPatSegs.length) {
+      if (matchGlobSegments(fullPatSegs, cp.parts.slice(0, fullPatSegs.length), allowLeadingDot)) {
+        return label;
+      }
+    }
+    return null;
+  };
+
+  for (const file of targetFiles) {
+    const hit = checkCandidate(file, file);
+    if (hit) return hit;
+  }
+  if (includeDirs) {
+    for (const dir of targetDirs) {
+      const hit = checkCandidate(dir, dir);
+      if (hit) return hit;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Public glob-path matcher for control files (used directly by tests and guards).
+ *
+ * @param {string} rawPattern
+ * @param {string} cwd
+ * @param {{ includeDirs?: boolean, baseDir?: string | null, globChars?: GlobChar[] }} [opts]
+ * @returns {string | null}
+ */
+export function matchGlobPath(rawPattern, cwd, { includeDirs = false, baseDir = null, globChars = null } = {}) {
+  const effectiveBase = baseDir || cwd || process.cwd();
+  const chars = globChars || stringToGlobChars(String(rawPattern || ""));
+
+  const fileTargets = [];
+  const fileLabels = new Map();
+  for (const rel of PROTECTED_CONTROL_FILES) {
+    for (const abs of controlPathCandidates(cwd, rel)) {
+      fileTargets.push(abs);
+      fileLabels.set(abs, rel);
+    }
+  }
+  // Also match any file pattern inside `.claude/hooks/*`
+  for (const hooksDir of controlPathCandidates(cwd, ".claude/hooks")) {
+    const sentinel = join(hooksDir, "pre-tool-use.mjs");
+    if (!fileLabels.has(sentinel)) {
+      fileTargets.push(sentinel);
+      fileLabels.set(sentinel, ".claude/hooks/*");
+    }
+  }
+
+  const dirTargets = [];
+  const dirLabels = new Map();
+  if (includeDirs) {
+    for (const rel of PROTECTED_CONTROL_DIRS) {
+      for (const abs of controlPathCandidates(cwd, rel)) {
+        dirTargets.push(abs);
+        dirLabels.set(abs, rel);
+      }
+    }
+  }
+
+  const { root, segments } = splitGlobChars(chars);
+  if (segments.length === 0) return null;
+
+  let firstGlobIdx = -1;
+  for (let i = 0; i < segments.length; i++) {
+    if (segmentHasUnquotedGlob(segments[i])) {
+      firstGlobIdx = i;
+      break;
+    }
+  }
+  if (firstGlobIdx === -1) return null;
+
+  const prefixSegs = segments.slice(0, firstGlobIdx).map((s) => s.map((c) => c.ch).join(""));
+  const suffixSegs = segments.slice(firstGlobIdx);
+  const prefixPath = root
+    ? root + prefixSegs.join("/")
+    : (prefixSegs.length > 0 ? prefixSegs.join("/") : ".");
+
+  const resolvedPrefixRes = resolveCanonicalPath(prefixPath, effectiveBase);
+  if (resolvedPrefixRes.loop) return ".claude/* (symlink loop)";
+  const resolvedPrefix = resolvedPrefixRes.path || resolve(effectiveBase, prefixPath);
+  const prefixParsed = parseRawPath(resolvedPrefix);
+
+  const fullPatSegs = [
+    ...prefixParsed.parts.map((s) => s.split("").map((ch) => ({ ch, quoted: true }))),
+    ...suffixSegs,
+  ];
+
+  // Check if a glob hits a file inside `.claude/hooks/` directly (e.g. `.claude/hooks/foo*` or `.claude/hooks/*`)
+  const firstGlobSeg = suffixSegs[0];
+  const startsWithExplicitDot = firstGlobSeg.length > 0 && firstGlobSeg[0].ch === ".";
+  const startsWithSingleWild = firstGlobSeg.length > 0 && !firstGlobSeg[0].quoted && (firstGlobSeg[0].ch === "?" || firstGlobSeg[0].ch === "[");
+  const allowLeadingDot = startsWithExplicitDot || startsWithSingleWild || suffixSegs.length >= 2;
+
+  for (const file of fileTargets) {
+    const cp = parseRawPath(file);
+    if (foldCase(cp.root) !== foldCase(prefixParsed.root)) continue;
+    if (matchGlobSegments(fullPatSegs, cp.parts, allowLeadingDot)) {
+      return fileLabels.get(file) || file;
+    }
+  }
+
+  for (const hooksDir of controlPathCandidates(cwd, ".claude/hooks")) {
+    const hp = parseRawPath(hooksDir);
+    if (foldCase(hp.root) !== foldCase(prefixParsed.root)) continue;
+    // Pattern like `.claude/hooks/*` or `.claude/hooks/custom*` -> prefix is inside/at hooksDir
+    if (fullPatSegs.length > hp.parts.length) {
+      if (matchGlobSegments(fullPatSegs.slice(0, hp.parts.length), hp.parts, true)) {
+        return ".claude/hooks/*";
+      }
+    }
+  }
+
+  if (includeDirs) {
+    for (const dir of dirTargets) {
+      const cp = parseRawPath(dir);
+      if (foldCase(cp.root) !== foldCase(prefixParsed.root)) continue;
+      if (matchGlobSegments(fullPatSegs, cp.parts, allowLeadingDot)) {
+        return dirLabels.get(dir) || dir;
+      }
+    }
+  }
+
+  return null;
+}
+
+// ── Control-file path matching ───────────────────────────────────────────────
+
 /**
  * Determine whether `rawPath` targets `.claude/role-os/capabilities.json`, handling relative,
- * `./`, `../`, Windows backslash, normalized, and symlinked paths.
+ * `./`, `../`, Windows backslash, normalized, symlink + `..`, and globbed paths.
  */
-export function targetsCapabilitiesManifest(rawPath, cwd, baseDir = null) {
+export function targetsCapabilitiesManifest(rawPath, cwd, baseDir = null, token = null) {
   if (typeof rawPath !== "string" || !rawPath.trim()) return false;
-  const trimmed = stripQuotes(rawPath);
+  const trimmed = stripOuterQuotes(rawPath);
   if (!trimmed) return false;
   const lowerPosix = normPosix(trimmed).toLowerCase();
   if (lowerPosix === CAPABILITIES_FILE || lowerPosix.endsWith("/" + CAPABILITIES_FILE)) {
@@ -183,6 +1068,19 @@ export function targetsCapabilitiesManifest(rawPath, cwd, baseDir = null) {
         return true;
       }
     }
+
+    const hasGlob = token ? token.hasUnquotedGlob : hasRawGlobChars(trimmed);
+    if (hasGlob) {
+      const hit = matchGlobAgainstTargets(
+        token ? token.globChars : stringToGlobChars(trimmed),
+        effectiveBase,
+        cwd,
+        manifestPaths,
+        [],
+        false,
+      );
+      if (hit) return true;
+    }
   }
   return false;
 }
@@ -190,17 +1088,17 @@ export function targetsCapabilitiesManifest(rawPath, cwd, baseDir = null) {
 /**
  * Determine whether `rawPath` targets any Role OS control file (hooks, settings, session state,
  * capability manifest) or, when `includeDirs` is true, a protected control directory
- * (`.claude`, `.claude/hooks`, `.claude/role-os`). Resolves symlinks (including dangling
- * symlinks and symlinked ancestor directories) so workspace symlinks cannot bypass the guard.
+ * (`.claude`, `.claude/hooks`, `.claude/role-os`). Resolves symlinks component-by-component
+ * BEFORE collapsing `..`, and evaluates mid-path/leading/trailing globs.
  *
  * Returns the matched canonical control target string, or null if not protected.
  */
-export function matchProtectedControlPath(rawPath, cwd, { includeDirs = false, baseDir = null } = {}) {
+export function matchProtectedControlPath(rawPath, cwd, { includeDirs = false, baseDir = null, token = null } = {}) {
   if (typeof rawPath !== "string" || !rawPath.trim()) return null;
-  const trimmed = stripQuotes(rawPath);
+  const trimmed = stripOuterQuotes(rawPath);
   if (!trimmed) return null;
 
-  if (targetsCapabilitiesManifest(trimmed, cwd, baseDir)) {
+  if (targetsCapabilitiesManifest(trimmed, cwd, baseDir, token)) {
     return CAPABILITIES_FILE;
   }
 
@@ -212,7 +1110,6 @@ export function matchProtectedControlPath(rawPath, cwd, { includeDirs = false, b
         return rel;
       }
     }
-    // Any file inside `.claude/hooks/` is a protected control file (hooks, helpers, state, markers)
     if (lowerPosix.startsWith(".claude/hooks/") || lowerPosix.includes("/.claude/hooks/")) {
       return ".claude/hooks/*";
     }
@@ -232,10 +1129,18 @@ export function matchProtectedControlPath(rawPath, cwd, { includeDirs = false, b
 
   const effectiveBase = baseDir || cwd;
   if (cwd && effectiveBase) {
-    // Strip trailing glob wildcard (e.g. `.claude/hooks/*` or `*`) to inspect parent path
-    const cleaned = trimmed.replace(/[*?]+$/, "") || ".";
-    const resolvedTarget = resolve(effectiveBase, cleaned);
-    const canonicalRes = resolveCanonicalPath(cleaned, effectiveBase);
+    const hasGlob = token ? token.hasUnquotedGlob : hasRawGlobChars(trimmed);
+    if (hasGlob) {
+      const globHit = matchGlobPath(trimmed, cwd, {
+        includeDirs,
+        baseDir: effectiveBase,
+        globChars: token ? token.globChars : null,
+      });
+      if (globHit) return globHit;
+    }
+
+    const resolvedTarget = resolve(effectiveBase, trimmed);
+    const canonicalRes = resolveCanonicalPath(trimmed, effectiveBase);
     if (canonicalRes.loop) {
       return ".claude/* (symlink loop)";
     }
@@ -272,54 +1177,1164 @@ export function matchProtectedControlPath(rawPath, cwd, { includeDirs = false, b
   return null;
 }
 
-function splitShellSegments(command) {
-  return String(command || "")
-    .split(/(?:&&|\|\||;|\||\n)/)
-    .map((s) => s.trim())
-    .filter(Boolean);
+// ── Linear-time POSIX shell tokenizer (zero regex backtracking) ──────────────
+
+/**
+ * @typedef {{
+ *   value: string,
+ *   raw: string,
+ *   globChars: GlobChar[],
+ *   hasUnquotedGlob: boolean,
+ *   hasCommandSubst: boolean,
+ *   hasIndirectVar: boolean,
+ *   substitutions: string[],
+ *   usedVars: string[],
+ *   isOperator?: boolean,
+ *   op?: string,
+ * }} Token
+ */
+
+/**
+ * @typedef {{
+ *   tokens: Token[],
+ *   assignments: Array<{ name: string, value: string, append: boolean, tainted: boolean, substitutions: string[] }>,
+ *   commandTokens: Token[],
+ *   redirTargets: Token[],
+ *   hasRedirOut: boolean,
+ *   subshellDepth: number,
+ * }} ShellSegment
+ */
+
+function seedShellVars() {
+  const vars = new Map();
+  try {
+    const home = homedir();
+    if (home) vars.set("HOME", home);
+  } catch {
+    // ignore
+  }
+  if (typeof process.env.HOME === "string" && process.env.HOME) {
+    vars.set("HOME", process.env.HOME);
+  }
+  try {
+    const td = tmpdir();
+    if (td) {
+      vars.set("TMPDIR", td);
+      vars.set("TEMP", td);
+      vars.set("TMP", td);
+    }
+  } catch {
+    // ignore
+  }
+  if (typeof process.env.TMPDIR === "string" && process.env.TMPDIR) vars.set("TMPDIR", process.env.TMPDIR);
+  if (typeof process.env.TEMP === "string" && process.env.TEMP) vars.set("TEMP", process.env.TEMP);
+  if (typeof process.env.TMP === "string" && process.env.TMP) vars.set("TMP", process.env.TMP);
+  if (typeof process.env.ROLEOS_STATE_KEY_DIR === "string" && process.env.ROLEOS_STATE_KEY_DIR) {
+    vars.set("ROLEOS_STATE_KEY_DIR", process.env.ROLEOS_STATE_KEY_DIR);
+  }
+  return vars;
 }
 
-function extractBashControlTarget(cwd, command, { onlyManifest = false } = {}) {
-  if (typeof command !== "string" || !command) return null;
-  if (!BASH_WRITE_RE.test(command)) return null;
-
-  const rootCwd = cwd ? resolve(cwd) : process.cwd();
-  let segmentCwd = rootCwd;
-
-  const segments = splitShellSegments(command);
-  const checkToken = (tok, base) => {
-    if (!tok) return null;
-    if (onlyManifest) {
-      return targetsCapabilitiesManifest(tok, rootCwd, base) ? CAPABILITIES_FILE : null;
+/**
+ * Read a balanced `$(...)` command substitution starting right after `$(`.
+ * Returns `{ inner, nextIndex }`.
+ *
+ * @param {string} src
+ * @param {number} start
+ */
+function readDollarParen(src, start) {
+  let i = start;
+  let depth = 1;
+  let quote = "";
+  while (i < src.length && depth > 0) {
+    const ch = src[i];
+    if (quote === "'") {
+      if (ch === "'") quote = "";
+      i++;
+      continue;
     }
-    return matchProtectedControlPath(tok, rootCwd, { includeDirs: true, baseDir: base });
+    if (ch === "\\" && i + 1 < src.length) {
+      i += 2;
+      continue;
+    }
+    if (quote === '"') {
+      if (ch === '"') quote = "";
+      i++;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+    } else if (ch === "(") {
+      depth++;
+    } else if (ch === ")") {
+      depth--;
+      if (depth === 0) {
+        return { inner: src.slice(start, i), nextIndex: i + 1 };
+      }
+    }
+    i++;
+  }
+  return { inner: src.slice(start), nextIndex: src.length };
+}
+
+/**
+ * Read a backtick `` `...` `` command substitution starting right after the opening backtick.
+ *
+ * @param {string} src
+ * @param {number} start
+ */
+function readBacktick(src, start) {
+  let i = start;
+  let inner = "";
+  while (i < src.length) {
+    const ch = src[i];
+    if (ch === "\\" && i + 1 < src.length) {
+      const nxt = src[i + 1];
+      if (nxt === "`" || nxt === "\\" || nxt === "$") {
+        inner += nxt;
+        i += 2;
+        continue;
+      }
+    }
+    if (ch === "`") {
+      return { inner, nextIndex: i + 1 };
+    }
+    inner += ch;
+    i++;
+  }
+  return { inner, nextIndex: src.length };
+}
+
+/**
+ * Parse a `$VAR` / `${...}` reference starting at `$`.
+ * Returns `{ expanded, name, indirect, hasSubst, nextIndex, raw }`.
+ *
+ * @param {string} src
+ * @param {number} pos
+ * @param {Map<string, string>} vars
+ * @param {Set<string>} taintedVars
+ */
+function readDollarVar(src, pos, vars, taintedVars) {
+  const next = src[pos + 1];
+  if (!next) return null;
+
+  if (next === "{") {
+    let i = pos + 2;
+    let depth = 1;
+    while (i < src.length && depth > 0) {
+      if (src[i] === "\\" && i + 1 < src.length) {
+        i += 2;
+        continue;
+      }
+      if (src[i] === "{") depth++;
+      else if (src[i] === "}") {
+        depth--;
+        if (depth === 0) break;
+      }
+      i++;
+    }
+    const body = src.slice(pos + 2, i);
+    const nextIndex = i < src.length ? i + 1 : src.length;
+    const raw = src.slice(pos, nextIndex);
+
+    if (body.startsWith("!")) {
+      return { expanded: raw, name: body.slice(1), indirect: true, tainted: true, nextIndex, raw };
+    }
+
+    // Extract simple variable name prefix
+    let nameEnd = 0;
+    while (nameEnd < body.length && isVarNameChar(body[nameEnd])) nameEnd++;
+    const name = body.slice(0, nameEnd);
+    const rest = body.slice(nameEnd);
+
+    if (name && rest === "") {
+      const val = vars.has(name) ? vars.get(name) : "";
+      return { expanded: val, name, indirect: false, tainted: taintedVars.has(name), nextIndex, raw };
+    }
+
+    // Support `${VAR:-default}`, `${VAR:=default}`, `${VAR-default}`, `${VAR=default}`
+    if (name && (rest.startsWith(":-") || rest.startsWith(":=") || rest.startsWith("-") || rest.startsWith("="))) {
+      const opLen = (rest[0] === ":") ? 2 : 1;
+      const fallback = rest.slice(opLen);
+      const val = vars.has(name) && vars.get(name) ? vars.get(name) : fallback;
+      return { expanded: val, name, indirect: false, tainted: taintedVars.has(name), nextIndex, raw };
+    }
+
+    // Complex parameter expansions (e.g. `${VAR/a/b}`, `${VAR@Q}`, `${VAR:0:2}`)
+    if (name) {
+      const val = vars.has(name) ? vars.get(name) : raw;
+      return { expanded: val, name, indirect: true, tainted: true, nextIndex, raw };
+    }
+    return { expanded: raw, name: "", indirect: true, tainted: true, nextIndex, raw };
+  }
+
+  if (isVarNameStart(next)) {
+    let i = pos + 2;
+    while (i < src.length && isVarNameChar(src[i])) i++;
+    const name = src.slice(pos + 1, i);
+    const raw = src.slice(pos, i);
+    const val = vars.has(name) ? vars.get(name) : "";
+    return { expanded: val, name, indirect: false, tainted: taintedVars.has(name), nextIndex: i, raw };
+  }
+
+  return null;
+}
+
+/**
+ * Single-pass linear-time POSIX shell tokenizer.
+ * Produces raw tokens including operators so `parseShellCommands` can track segments,
+ * redirections, variable assignments, and subshells accurately.
+ *
+ * @param {string} command
+ * @param {Map<string, string>} [vars]
+ * @param {Set<string>} [taintedVars]
+ * @returns {Token[]}
+ */
+export function tokenizeShell(command, vars = seedShellVars(), taintedVars = new Set()) {
+  const src = String(command || "");
+  /** @type {Token[]} */
+  const tokens = [];
+  let i = 0;
+
+  while (i < src.length) {
+    const ch = src[i];
+
+    // Skip line continuations outside quotes
+    if (ch === "\\" && src[i + 1] === "\n") {
+      i += 2;
+      continue;
+    }
+    if (ch === "\\" && src[i + 1] === "\r" && src[i + 2] === "\n") {
+      i += 3;
+      continue;
+    }
+
+    // Whitespace (except newline, which is a command separator)
+    if (ch === " " || ch === "\t" || ch === "\r") {
+      i++;
+      continue;
+    }
+
+    // Comment starting a new word
+    if (ch === "#") {
+      while (i < src.length && src[i] !== "\n") i++;
+      continue;
+    }
+
+    // Operators & separators
+    if (ch === "\n" || ch === ";" || ch === "(" || ch === ")") {
+      tokens.push({
+        value: ch,
+        raw: ch,
+        globChars: [],
+        hasUnquotedGlob: false,
+        hasCommandSubst: false,
+        hasIndirectVar: false,
+        substitutions: [],
+        usedVars: [],
+        isOperator: true,
+        op: ch,
+      });
+      i++;
+      continue;
+    }
+
+    if (ch === "&" || ch === "|") {
+      const two = src.slice(i, i + 2);
+      const three = src.slice(i, i + 3);
+      let op = ch;
+      if (three === "&>>") op = "&>>";
+      else if (two === "&&" || two === "||" || two === "|&" || two === "&>") op = two;
+      tokens.push({
+        value: op,
+        raw: op,
+        globChars: [],
+        hasUnquotedGlob: false,
+        hasCommandSubst: false,
+        hasIndirectVar: false,
+        substitutions: [],
+        usedVars: [],
+        isOperator: true,
+        op,
+      });
+      i += op.length;
+      continue;
+    }
+
+    // Optional fd digit prefix immediately before `<` or `>` (e.g. `2>`, `1>>`)
+    if (isAsciiDigit(ch) && (src[i + 1] === ">" || src[i + 1] === "<")) {
+      const redirStart = i;
+      i++;
+      let op = src[i];
+      const rem3 = src.slice(i, i + 3);
+      const rem2 = src.slice(i, i + 2);
+      if (rem3 === "<<<") op = "<<<";
+      else if (rem2 === ">>" || rem2 === ">|" || rem2 === "<>" || rem2 === "<<") op = rem2;
+      i += op.length;
+      const raw = src.slice(redirStart, i);
+      tokens.push({
+        value: raw,
+        raw,
+        globChars: [],
+        hasUnquotedGlob: false,
+        hasCommandSubst: false,
+        hasIndirectVar: false,
+        substitutions: [],
+        usedVars: [],
+        isOperator: true,
+        op,
+      });
+      continue;
+    }
+
+    if (ch === ">" || ch === "<") {
+      let op = ch;
+      const rem3 = src.slice(i, i + 3);
+      const rem2 = src.slice(i, i + 2);
+      if (rem3 === "<<<") op = "<<<";
+      else if (rem2 === ">>" || rem2 === ">|" || rem2 === "<>" || rem2 === "<<") op = rem2;
+      tokens.push({
+        value: op,
+        raw: op,
+        globChars: [],
+        hasUnquotedGlob: false,
+        hasCommandSubst: false,
+        hasIndirectVar: false,
+        substitutions: [],
+        usedVars: [],
+        isOperator: true,
+        op,
+      });
+      i += op.length;
+      continue;
+    }
+
+    // Word token (supports intra-word quote concatenation, escapes, vars, substitutions)
+    const wordStart = i;
+    let value = "";
+    /** @type {GlobChar[]} */
+    const globChars = [];
+    let hasUnquotedGlob = false;
+    let hasCommandSubst = false;
+    let hasIndirectVar = false;
+    /** @type {string[]} */
+    const substitutions = [];
+    /** @type {string[]} */
+    const usedVars = [];
+
+    const appendText = (text, quoted) => {
+      value += text;
+      for (let k = 0; k < text.length; k++) {
+        const c = text[k];
+        globChars.push({ ch: c, quoted });
+        if (!quoted && (c === "*" || c === "?" || c === "[")) {
+          hasUnquotedGlob = true;
+        }
+      }
+    };
+
+    while (i < src.length) {
+      const c = src[i];
+      if (c === " " || c === "\t" || c === "\r" || c === "\n" || c === ";" || c === "&" || c === "|" || c === "(" || c === ")" || c === ">" || c === "<") {
+        break;
+      }
+
+      // Line continuation
+      if (c === "\\" && src[i + 1] === "\n") {
+        i += 2;
+        continue;
+      }
+      if (c === "\\" && src[i + 1] === "\r" && src[i + 2] === "\n") {
+        i += 3;
+        continue;
+      }
+
+      // Backslash escape outside quotes
+      if (c === "\\" && i + 1 < src.length) {
+        appendText(src[i + 1], true);
+        i += 2;
+        continue;
+      }
+
+      // Single-quoted literal span
+      if (c === "'") {
+        i++;
+        while (i < src.length && src[i] !== "'") {
+          appendText(src[i], true);
+          i++;
+        }
+        if (i < src.length && src[i] === "'") i++;
+        continue;
+      }
+
+      // Double-quoted span
+      if (c === '"') {
+        i++;
+        while (i < src.length && src[i] !== '"') {
+          const dc = src[i];
+          if (dc === "\\" && i + 1 < src.length) {
+            const dn = src[i + 1];
+            if (dn === "\n") {
+              i += 2;
+              continue;
+            }
+            if (dn === "\r" && src[i + 2] === "\n") {
+              i += 3;
+              continue;
+            }
+            if (dn === '"' || dn === "\\" || dn === "$" || dn === "`") {
+              appendText(dn, true);
+              i += 2;
+              continue;
+            }
+            appendText(dc, true);
+            appendText(dn, true);
+            i += 2;
+            continue;
+          }
+          if (dc === "$" && src[i + 1] === "(") {
+            const sub = readDollarParen(src, i + 2);
+            hasCommandSubst = true;
+            substitutions.push(sub.inner);
+            appendText("$(" + sub.inner + ")", true);
+            i = sub.nextIndex;
+            continue;
+          }
+          if (dc === "`") {
+            const sub = readBacktick(src, i + 1);
+            hasCommandSubst = true;
+            substitutions.push(sub.inner);
+            appendText("`" + sub.inner + "`", true);
+            i = sub.nextIndex;
+            continue;
+          }
+          if (dc === "$") {
+            const v = readDollarVar(src, i, vars, taintedVars);
+            if (v) {
+              if (v.name) usedVars.push(v.name);
+              if (v.indirect) hasIndirectVar = true;
+              if (v.tainted) hasCommandSubst = true;
+              appendText(v.expanded, true);
+              i = v.nextIndex;
+              continue;
+            }
+          }
+          appendText(dc, true);
+          i++;
+        }
+        if (i < src.length && src[i] === '"') i++;
+        continue;
+      }
+
+      // Unquoted command substitution `$(...)`
+      if (c === "$" && src[i + 1] === "(") {
+        const sub = readDollarParen(src, i + 2);
+        hasCommandSubst = true;
+        substitutions.push(sub.inner);
+        appendText("$(" + sub.inner + ")", true);
+        i = sub.nextIndex;
+        continue;
+      }
+
+      // Unquoted backtick substitution
+      if (c === "`") {
+        const sub = readBacktick(src, i + 1);
+        hasCommandSubst = true;
+        substitutions.push(sub.inner);
+        appendText("`" + sub.inner + "`", true);
+        i = sub.nextIndex;
+        continue;
+      }
+
+      // Unquoted variable expansion `$VAR` / `${VAR}`
+      if (c === "$") {
+        const v = readDollarVar(src, i, vars, taintedVars);
+        if (v) {
+          if (v.name) usedVars.push(v.name);
+          if (v.indirect) hasIndirectVar = true;
+          if (v.tainted) hasCommandSubst = true;
+          appendText(v.expanded, false);
+          i = v.nextIndex;
+          continue;
+        }
+      }
+
+      appendText(c, false);
+      i++;
+    }
+
+    const raw = src.slice(wordStart, i);
+    tokens.push({
+      value,
+      raw,
+      globChars,
+      hasUnquotedGlob,
+      hasCommandSubst,
+      hasIndirectVar,
+      substitutions,
+      usedVars,
+    });
+  }
+
+  return tokens;
+}
+
+function splitUnquotedVarTokens(tokens) {
+  /** @type {Token[]} */
+  const expanded = [];
+  for (const tok of tokens) {
+    if (
+      !tok.isOperator &&
+      tok.usedVars.length > 0 &&
+      !tok.raw.includes("'") &&
+      !tok.raw.includes('"') &&
+      !tok.value.includes("=") &&
+      (tok.value.includes(" ") || tok.value.includes("\t"))
+    ) {
+      const parts = tok.value.split(/[ \t]+/).filter(Boolean);
+      for (const part of parts) {
+        expanded.push({
+          ...tok,
+          value: part,
+          globChars: stringToGlobChars(part),
+          hasUnquotedGlob: hasRawGlobChars(part),
+        });
+      }
+      continue;
+    }
+    expanded.push(tok);
+  }
+  return expanded;
+}
+function parseAssignment(tok) {
+  if (!tok || tok.isOperator) return null;
+  const val = tok.value;
+  const eqIdx = val.indexOf("=");
+  if (eqIdx <= 0) return null;
+
+  let append = false;
+  let nameEnd = eqIdx;
+  if (val[eqIdx - 1] === "+") {
+    append = true;
+    nameEnd = eqIdx - 1;
+  }
+  const name = val.slice(0, nameEnd);
+  if (!name || !isVarNameStart(name[0])) return null;
+  for (let i = 1; i < name.length; i++) {
+    if (!isVarNameChar(name[i])) return null;
+  }
+  return {
+    name,
+    value: val.slice(eqIdx + 1),
+    append,
+    tainted: tok.hasCommandSubst || tok.hasIndirectVar,
+    substitutions: tok.substitutions,
+  };
+}
+
+function isOutputRedirOp(op) {
+  return op === ">" || op === ">>" || op === ">|" || op === "<>" || op === "&>" || op === "&>>";
+}
+
+/**
+ * Parse a Bash command string into structured segments while tracking variable assignments
+ * (including `export`/`declare`/`local`/`+=` and `HOME`/`TMPDIR`/`ROLEOS_STATE_KEY_DIR`)
+ * and subshell boundaries.
+ *
+ * @param {string} command
+ * @param {Map<string, string>} [initialVars]
+ * @param {Set<string>} [initialTainted]
+ * @returns {{ segments: Array<ShellSegment & { varsSnapshot: Map<string, string>, taintedSnapshot: Set<string>, opBefore: string, opAfter: string }>, vars: Map<string, string>, taintedVars: Set<string> }}
+ */
+export function parseShellCommands(command, initialVars = null, initialTainted = null) {
+  const vars = initialVars ? new Map(initialVars) : seedShellVars();
+  const taintedVars = initialTainted ? new Set(initialTainted) : new Set();
+
+  // Tokenize sequentially segment-by-segment so earlier assignments (`d=.claude; rm $d/settings.json`)
+  // expand in later segments of the same command line!
+  const src = String(command || "");
+  /** @type {Array<ShellSegment & { varsSnapshot: Map<string, string>, taintedSnapshot: Set<string>, opBefore: string, opAfter: string }>} */
+  const segments = [];
+  /** @type {Array<{ vars: Map<string, string>, tainted: Set<string> }>} */
+  const scopeStack = [];
+
+  // First pass: split raw command on unquoted separators & subshell parens (linear-time state machine).
+  /** @type {Array<{ kind: "seg", text: string, opBefore: string, opAfter: string, depth: number } | { kind: "push" } | { kind: "pop" }>} */
+  const rawChunks = [];
+  let chunkStart = 0;
+  let lastOp = "";
+  let depth = 0;
+  let quote = "";
+  let i = 0;
+
+  const pushChunk = (endIdx, opAfter) => {
+    const text = src.slice(chunkStart, endIdx).trim();
+    if (text) {
+      rawChunks.push({ kind: "seg", text, opBefore: lastOp, opAfter, depth });
+    }
+    lastOp = opAfter;
+  };
+
+  while (i < src.length) {
+    const ch = src[i];
+    if (quote === "'") {
+      if (ch === "'") quote = "";
+      i++;
+      continue;
+    }
+    if (ch === "\\" && i + 1 < src.length) {
+      i += 2;
+      continue;
+    }
+    if (quote === '"') {
+      if (ch === '"') quote = "";
+      else if (ch === "$" && src[i + 1] === "(") {
+        i = readDollarParen(src, i + 2).nextIndex;
+        continue;
+      } else if (ch === "`") {
+        i = readBacktick(src, i + 1).nextIndex;
+        continue;
+      }
+      i++;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      i++;
+      continue;
+    }
+    if (ch === "$" && src[i + 1] === "(") {
+      i = readDollarParen(src, i + 2).nextIndex;
+      continue;
+    }
+    if (ch === "`") {
+      i = readBacktick(src, i + 1).nextIndex;
+      continue;
+    }
+    if (ch === "#" && (i === chunkStart || src[i - 1] === " " || src[i - 1] === "\t" || src[i - 1] === "\n")) {
+      while (i < src.length && src[i] !== "\n") i++;
+      continue;
+    }
+    if (ch === "(") {
+      pushChunk(i, "(");
+      rawChunks.push({ kind: "push" });
+      depth++;
+      i++;
+      chunkStart = i;
+      continue;
+    }
+    if (ch === ")") {
+      pushChunk(i, ")");
+      rawChunks.push({ kind: "pop" });
+      if (depth > 0) depth--;
+      i++;
+      chunkStart = i;
+      continue;
+    }
+    if (ch === "\n" || ch === ";") {
+      pushChunk(i, ch);
+      i++;
+      chunkStart = i;
+      continue;
+    }
+    if (ch === "&" || ch === "|") {
+      const two = src.slice(i, i + 2);
+      // Skip redirections like `&>`, `&>>`, `>|`, `2>&1`
+      if (two === "&>" || two === ">|") {
+        i += src.slice(i, i + 3) === "&>>" ? 3 : 2;
+        continue;
+      }
+      if (ch === "&" && i > 0 && src[i - 1] === ">") {
+        i++;
+        continue;
+      }
+      if (ch === "|" && i > 0 && src[i - 1] === ">") {
+        i++;
+        continue;
+      }
+      const op = (two === "&&" || two === "||" || two === "|&") ? two : ch;
+      pushChunk(i, op);
+      i += op.length;
+      chunkStart = i;
+      continue;
+    }
+    i++;
+  }
+  pushChunk(src.length, "");
+
+  // Second pass: tokenize each chunk using the live `vars` / `taintedVars` scope!
+  let activeVars = new Map(vars);
+  let activeTainted = new Set(taintedVars);
+
+  for (const chunk of rawChunks) {
+    if (chunk.kind === "push") {
+      scopeStack.push({ vars: new Map(activeVars), tainted: new Set(activeTainted) });
+      continue;
+    }
+    if (chunk.kind === "pop") {
+      const prev = scopeStack.pop();
+      if (prev) {
+        activeVars = prev.vars;
+        activeTainted = prev.tainted;
+      }
+      continue;
+    }
+
+    const tokens = splitUnquotedVarTokens(tokenizeShell(chunk.text, activeVars, activeTainted));
+    /** @type {Token[]} */
+    const redirTargets = [];
+    let hasRedirOut = false;
+    /** @type {Token[]} */
+    const wordTokens = [];
+
+    for (let ti = 0; ti < tokens.length; ti++) {
+      const tok = tokens[ti];
+      if (tok.isOperator) {
+        if (isOutputRedirOp(tok.op)) {
+          hasRedirOut = true;
+          const nextTok = tokens[ti + 1];
+          if (nextTok && !nextTok.isOperator) {
+            redirTargets.push(nextTok);
+          }
+        }
+        continue;
+      }
+      wordTokens.push(tok);
+    }
+
+    /** @type {Array<{ name: string, value: string, append: boolean, tainted: boolean, substitutions: string[] }>} */
+    const assignments = [];
+    let cmdIdx = 0;
+
+    // Handle `export a=1 b=2`, `local a=1`, etc.
+    if (wordTokens.length > 0 && ASSIGNMENT_BUILTINS.has(wordTokens[0].value)) {
+      let allAssign = wordTokens.length > 1;
+      for (let wi = 1; wi < wordTokens.length; wi++) {
+        if (wordTokens[wi].value.startsWith("-")) continue;
+        const asg = parseAssignment(wordTokens[wi]);
+        if (asg) {
+          assignments.push(asg);
+          const nextVal = asg.append ? (activeVars.get(asg.name) || "") + asg.value : asg.value;
+          activeVars.set(asg.name, nextVal);
+          if (asg.tainted) activeTainted.add(asg.name);
+          else activeTainted.delete(asg.name);
+        } else {
+          allAssign = false;
+          break;
+        }
+      }
+      if (allAssign) cmdIdx = wordTokens.length;
+    } else {
+      while (cmdIdx < wordTokens.length) {
+        const asg = parseAssignment(wordTokens[cmdIdx]);
+        if (!asg) break;
+        assignments.push(asg);
+        const nextVal = asg.append ? (activeVars.get(asg.name) || "") + asg.value : asg.value;
+        activeVars.set(asg.name, nextVal);
+        if (asg.tainted) activeTainted.add(asg.name);
+        else activeTainted.delete(asg.name);
+        cmdIdx++;
+      }
+    }
+
+    const commandTokens = wordTokens.slice(cmdIdx);
+    segments.push({
+      tokens,
+      assignments,
+      commandTokens,
+      redirTargets,
+      hasRedirOut,
+      subshellDepth: chunk.depth,
+      varsSnapshot: new Map(activeVars),
+      taintedSnapshot: new Set(activeTainted),
+      opBefore: chunk.opBefore,
+      opAfter: chunk.opAfter,
+    });
+  }
+
+  return { segments, vars: activeVars, taintedVars: activeTainted };
+}
+
+function commandBasename(raw) {
+  const s = String(raw || "").replace(/\\/g, "/");
+  const idx = s.lastIndexOf("/");
+  let base = (idx >= 0 ? s.slice(idx + 1) : s).toLowerCase();
+  if (base.endsWith(".exe") || base.endsWith(".cmd") || base.endsWith(".bat")) {
+    base = base.slice(0, -4);
+  }
+  return base;
+}
+
+/**
+ * Strip leading wrapper commands (`env`, `command`, `builtin`, `exec`, `nohup`, `sudo`,
+ * `timeout <dur>`, `xargs`) and inline env assignments to find the effective executable.
+ *
+ * @param {Token[]} commandTokens
+ * @returns {{ bin: string, binToken: Token | null, args: Token[] }}
+ */
+function unwrapCommandTokens(commandTokens) {
+  let idx = 0;
+  while (idx < commandTokens.length) {
+    const tok = commandTokens[idx];
+    const base = commandBasename(tok.value);
+    if (COMMAND_PREFIX_WRAPPERS.has(base)) {
+      idx++;
+      // Skip wrapper flags & inline assignments
+      while (idx < commandTokens.length) {
+        const w = commandTokens[idx].value;
+        if (w === "--") {
+          idx++;
+          break;
+        }
+        if (base === "env" && parseAssignment(commandTokens[idx])) {
+          idx++;
+          continue;
+        }
+        if (w.startsWith("-")) {
+          // Flags that consume a separate argument (common ones)
+          if ((base === "env" && (w === "-u" || w === "-C" || w === "-S")) ||
+              (base === "sudo" && (w === "-u" || w === "-g" || w === "-C" || w === "-D")) ||
+              (base === "timeout" && (w === "-k" || w === "-s")) ||
+              (base === "xargs" && (w === "-I" || w === "-n" || w === "-L" || w === "-P" || w === "-d"))) {
+            idx += 2;
+          } else {
+            idx++;
+          }
+          continue;
+        }
+        if (base === "timeout") {
+          // timeout takes duration before command
+          idx++;
+        }
+        break;
+      }
+      continue;
+    }
+    break;
+  }
+
+  if (idx >= commandTokens.length) {
+    return { bin: "", binToken: null, args: [] };
+  }
+  return {
+    bin: commandBasename(commandTokens[idx].value),
+    binToken: commandTokens[idx],
+    args: commandTokens.slice(idx + 1),
+  };
+}
+
+function textHasHint(text, hints) {
+  const low = String(text || "").toLowerCase();
+  for (let i = 0; i < hints.length; i++) {
+    if (low.includes(hints[i])) return hints[i];
+  }
+  return null;
+}
+
+/**
+ * Split an inline script/expression token into candidate path/identifier sub-tokens
+ * using linear character scanning (zero backtracking regexes).
+ *
+ * @param {string} text
+ * @returns {string[]}
+ */
+function splitSubTokens(text) {
+  const s = String(text || "");
+  const out = [];
+  let start = -1;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    const isDelim =
+      ch === " " || ch === "\t" || ch === "\r" || ch === "\n" ||
+      ch === "'" || ch === '"' || ch === "`" ||
+      ch === "(" || ch === ")" || ch === "," || ch === ";" ||
+      ch === "|" || ch === "&" || ch === "<" || ch === ">" ||
+      ch === "=" || ch === "{" || ch === "}" || ch === "[" || ch === "]";
+    if (isDelim) {
+      if (start !== -1) {
+        out.push(s.slice(start, i));
+        start = -1;
+      }
+    } else if (start === -1) {
+      start = i;
+    }
+  }
+  if (start !== -1) out.push(s.slice(start));
+  return out;
+}
+
+function isSegmentWrite(seg, bin, binToken, args) {
+  if (seg.hasRedirOut) return true;
+  if (WRITE_COMMANDS.has(bin)) return true;
+
+  // Dynamic/obfuscated command word (e.g. `$(echo rm) .claude/settings.json` or `${!cmd} ...`)
+  if (binToken && (binToken.hasCommandSubst || binToken.hasIndirectVar)) {
+    return true;
+  }
+
+  if (bin === "sed") {
+    for (const a of args) {
+      if (a.value === "-i" || a.value === "--in-place" || a.value.startsWith("-i") || a.value.startsWith("--in-place=")) {
+        return true;
+      }
+    }
+  }
+  if (bin === "perl" || bin === "ruby") {
+    for (const a of args) {
+      if (a.value.startsWith("-") && a.value.includes("i") && !a.value.startsWith("--")) {
+        return true;
+      }
+      if (a.value === "--in-place" || a.value.startsWith("--in-place=")) {
+        return true;
+      }
+    }
+  }
+  if (bin === "curl" || bin === "wget") {
+    for (const a of args) {
+      if (
+        a.value === "-o" ||
+        a.value === "-O" ||
+        a.value === "--output" ||
+        a.value === "--output-document" ||
+        a.value.startsWith("--output=") ||
+        a.value.startsWith("--output-document=")
+      ) {
+        return true;
+      }
+    }
+  }
+  if (bin === "git") {
+    for (const a of args) {
+      if (GIT_WRITE_SUBCOMMANDS.has(a.value.toLowerCase())) return true;
+    }
+  }
+  if (INLINE_INTERPRETERS.has(bin)) {
+    for (const a of args) {
+      const low = a.value.toLowerCase();
+      if (low === "-e" || low === "-c" || low === "-lc" || low === "--eval" || low === "-command") {
+        return true;
+      }
+    }
+  }
+  if (bin === "eval") return true;
+
+  // Check for inline JS/Python file-write API calls anywhere in command tokens
+  for (const tok of seg.commandTokens) {
+    const low = tok.value.toLowerCase();
+    for (let i = 0; i < INLINE_WRITE_API_TOKENS.length; i++) {
+      if (low.includes(INLINE_WRITE_API_TOKENS[i])) return true;
+    }
+  }
+
+  return false;
+}
+
+function getShellWrapperScripts(bin, args) {
+  const scripts = [];
+  if (bin === "eval") {
+    if (args.length > 0) scripts.push(args.map((a) => a.value).join(" "));
+    return scripts;
+  }
+  if (SHELL_WRAPPERS.has(bin)) {
+    for (let i = 0; i < args.length; i++) {
+      const low = args[i].value.toLowerCase();
+      if (low === "-command" || (low.startsWith("-") && !low.startsWith("--") && low.includes("c"))) {
+        if (i + 1 < args.length) scripts.push(args[i + 1].value);
+        break;
+      }
+    }
+  }
+  return scripts;
+}
+
+function isInlineScriptCall(bin, args) {
+  if (!INLINE_INTERPRETERS.has(bin) && bin !== "eval") return false;
+  for (const a of args) {
+    const low = a.value.toLowerCase();
+    if (
+      low === "--eval" ||
+      low === "-command" ||
+      (low.startsWith("-") && !low.startsWith("--") && (low.includes("e") || low.includes("c")))
+    ) {
+      return true;
+    }
+  }
+  return bin === "eval";
+}
+
+// ── Bash inspection for state-key & control-file protection ──────────────────
+
+function extractBashStateKeyTarget(cwd, command, depth = 0, initVars = null, initTainted = null) {
+  if (typeof command !== "string" || !command || depth > MAX_SHELL_DEPTH) return null;
+
+  const rootCwd = cwd ? resolveCanonicalPath(cwd, process.cwd()).path || resolve(cwd) : process.cwd();
+  let segmentCwd = rootCwd;
+  /** @type {string[]} */
+  const cwdStack = [];
+
+  const { segments } = parseShellCommands(command, initVars, initTainted);
+  let prevDepth = 0;
+
+  for (const seg of segments) {
+    while (seg.subshellDepth > prevDepth) {
+      cwdStack.push(segmentCwd);
+      prevDepth++;
+    }
+    while (seg.subshellDepth < prevDepth) {
+      segmentCwd = cwdStack.pop() || rootCwd;
+      prevDepth--;
+    }
+
+    // Track `cd` / `pushd`
+    const { bin, args } = unwrapCommandTokens(seg.commandTokens);
+    if (bin === "cd" || bin === "pushd") {
+      const dirArg = args.find((a) => !a.value.startsWith("-") && a.value !== "--");
+      if (dirArg && dirArg.value !== "-") {
+        const expanded = expandTilde(dirArg.value);
+        const canonCd = resolveCanonicalPath(expanded, segmentCwd);
+        segmentCwd = canonCd.path || resolve(segmentCwd, expanded);
+      }
+      // Still block `cd ~/.role-os` or `cd $ROLEOS_STATE_KEY_DIR` directly
+      const hit = matchProtectedStateKeyPath(segmentCwd, rootCwd, segmentCwd);
+      if (hit) return hit;
+      continue;
+    }
+
+    // Check substitutions (`$(...)`, backticks) recursively
+    for (const tok of seg.tokens) {
+      for (const sub of tok.substitutions) {
+        const subHit = extractBashStateKeyTarget(segmentCwd, sub, depth + 1, seg.varsSnapshot, seg.taintedSnapshot);
+        if (subHit) return subHit;
+      }
+    }
+    for (const asg of seg.assignments) {
+      for (const sub of asg.substitutions) {
+        const subHit = extractBashStateKeyTarget(segmentCwd, sub, depth + 1, seg.varsSnapshot, seg.taintedSnapshot);
+        if (subHit) return subHit;
+      }
+    }
+
+    // Check shell wrappers (`bash -c`, `eval`)
+    for (const script of getShellWrapperScripts(bin, args)) {
+      const innerHit = extractBashStateKeyTarget(segmentCwd, script, depth + 1, seg.varsSnapshot, seg.taintedSnapshot);
+      if (innerHit) return innerHit;
+    }
+
+    let cmdBase = segmentCwd;
+    if (bin === "git") {
+      for (let ai = 0; ai < args.length - 1; ai++) {
+        if (args[ai].value === "-C") {
+          const gd = expandTilde(args[ai + 1].value);
+          cmdBase = resolveCanonicalPath(gd, segmentCwd).path || resolve(segmentCwd, gd);
+          break;
+        }
+      }
+    }
+
+    const inlineScript = isInlineScriptCall(bin, args);
+
+    for (const tok of seg.tokens) {
+      if (tok.isOperator) continue;
+      const directHit = matchProtectedStateKeyPath(tok.value, rootCwd, cmdBase, tok);
+      if (directHit) return directHit;
+
+      // Obfuscated substitution or indirect variable inside a token containing state-key hints
+      if (tok.hasCommandSubst || tok.hasIndirectVar) {
+        const hint = textHasHint(tok.value, STATE_KEY_HINTS) ||
+          tok.substitutions.map((s) => textHasHint(s, STATE_KEY_HINTS)).find(Boolean);
+        if (hint) return hint;
+      }
+
+      if (inlineScript) {
+        for (const subTok of splitSubTokens(tok.value)) {
+          const subHit = matchProtectedStateKeyPath(subTok, rootCwd, cmdBase);
+          if (subHit) return subHit;
+        }
+        const rawHint = textHasHint(tok.value, STATE_KEY_HINTS);
+        if (rawHint) return rawHint;
+      }
+    }
+  }
+
+  return null;
+}
+
+function extractBashControlTarget(cwd, command, { onlyManifest = false } = {}, depth = 0, initVars = null, initTainted = null) {
+  if (typeof command !== "string" || !command || depth > MAX_SHELL_DEPTH) return null;
+
+  const rootCwd = cwd ? resolveCanonicalPath(cwd, process.cwd()).path || resolve(cwd) : process.cwd();
+  let segmentCwd = rootCwd;
+  /** @type {string[]} */
+  const cwdStack = [];
+
+  const { segments } = parseShellCommands(command, initVars, initTainted);
+  let prevDepth = 0;
+
+  const checkToken = (rawVal, base, tok = null) => {
+    if (!rawVal) return null;
+    if (onlyManifest) {
+      return targetsCapabilitiesManifest(rawVal, rootCwd, base, tok) ? CAPABILITIES_FILE : null;
+    }
+    return matchProtectedControlPath(rawVal, rootCwd, { includeDirs: true, baseDir: base, token: tok });
   };
 
   for (const seg of segments) {
-    // Track directory changes (`cd <dir>`, `pushd <dir>`) across chained segments.
-    const cdMatch = seg.match(/^\s*(?:cd|pushd)\s+(?:"([^"]+)"|'([^']+)'|(\S+))/i);
-    if (cdMatch) {
-      const dirArg = cdMatch[1] || cdMatch[2] || cdMatch[3];
-      if (dirArg && dirArg !== "-") {
-        const canonCd = resolveCanonicalPath(dirArg, segmentCwd);
-        segmentCwd = canonCd.path || resolve(segmentCwd, dirArg);
+    while (seg.subshellDepth > prevDepth) {
+      cwdStack.push(segmentCwd);
+      prevDepth++;
+    }
+    while (seg.subshellDepth < prevDepth) {
+      segmentCwd = cwdStack.pop() || rootCwd;
+      prevDepth--;
+    }
+
+    const { bin, binToken, args } = unwrapCommandTokens(seg.commandTokens);
+
+    // Inspect command substitutions (`$(...)`, backticks) recursively FIRST
+    for (const tok of seg.tokens) {
+      for (const sub of tok.substitutions) {
+        const subHit = extractBashControlTarget(segmentCwd, sub, { onlyManifest }, depth + 1, seg.varsSnapshot, seg.taintedSnapshot);
+        if (subHit) return subHit;
+      }
+    }
+    for (const asg of seg.assignments) {
+      for (const sub of asg.substitutions) {
+        const subHit = extractBashControlTarget(segmentCwd, sub, { onlyManifest }, depth + 1, seg.varsSnapshot, seg.taintedSnapshot);
+        if (subHit) return subHit;
+      }
+    }
+
+    // Check shell wrappers (`bash -c`, `sh -c`, `eval`, `pwsh -Command`)
+    for (const script of getShellWrapperScripts(bin, args)) {
+      const innerHit = extractBashControlTarget(segmentCwd, script, { onlyManifest }, depth + 1, seg.varsSnapshot, seg.taintedSnapshot);
+      if (innerHit) return innerHit;
+    }
+
+    // Track `cd` / `pushd` across chained segments (supports quotes, vars, symlinks + `..`).
+    if (bin === "cd" || bin === "pushd") {
+      const dirArg = args.find((a) => !a.value.startsWith("-") && a.value !== "--");
+      if (dirArg && dirArg.value !== "-") {
+        const expanded = expandTilde(dirArg.value);
+        const canonCd = resolveCanonicalPath(expanded, segmentCwd);
+        segmentCwd = canonCd.path || resolve(segmentCwd, expanded);
       }
       continue;
     }
 
     // Track per-command `git -C <dir>` directory overrides.
     let cmdBase = segmentCwd;
-    const gitCMatch = seg.match(/\bgit\s+-C\s+(?:"([^"]+)"|'([^']+)'|(\S+))/i);
-    if (gitCMatch) {
-      const gitDir = gitCMatch[1] || gitCMatch[2] || gitCMatch[3];
-      if (gitDir) {
-        const canonGit = resolveCanonicalPath(gitDir, segmentCwd);
-        cmdBase = canonGit.path || resolve(segmentCwd, gitDir);
+    if (bin === "git") {
+      for (let ai = 0; ai < args.length - 1; ai++) {
+        if (args[ai].value === "-C") {
+          const gitDir = expandTilde(args[ai + 1].value);
+          const canonGit = resolveCanonicalPath(gitDir, segmentCwd);
+          cmdBase = canonGit.path || resolve(segmentCwd, gitDir);
+          break;
+        }
       }
     }
 
-    // Only inspect segments that perform a write/mutation (or when the whole command runs an inline script).
-    const segWrites = BASH_WRITE_RE.test(seg);
+    const segWrites = isSegmentWrite(seg, bin, binToken, args);
     if (!segWrites) continue;
 
     // If working directory is ALREADY inside a protected control directory and the segment runs
@@ -328,29 +2343,81 @@ function extractBashControlTarget(cwd, command, { onlyManifest = false } = {}) {
     if (!onlyManifest) {
       for (const dirRel of [".claude/hooks", ".claude/role-os"]) {
         if (controlPathCandidates(rootCwd, dirRel).some((dp) => isInsideDir(cmdBase, dp))) {
-          if (/(?:^|\s)(?:\.|\*|\.\/\*)(?:\s|$)/.test(seg) || /\bgit\b[^|;&\n]*(?:clean|reset|checkout|restore)\b/i.test(seg)) {
+          const hasCurrentOrWild = args.some((a) => a.value === "." || a.value === "*" || a.value === "./*" || a.hasUnquotedGlob);
+          if (hasCurrentOrWild || (bin === "git" && args.some((a) => GIT_WRITE_SUBCOMMANDS.has(a.value.toLowerCase())))) {
             return dirRel;
           }
         }
       }
     }
 
-    const tokens = seg.split(/[\s'"`()=,;|&<>]+/);
-    for (const tok of tokens) {
-      const hit = checkToken(tok, cmdBase);
+    const inlineScript = isInlineScriptCall(bin, args);
+    const activeHints = onlyManifest ? ["capabilities.json", "role-os"] : PROTECTED_PATH_HINTS;
+
+    const inspectToken = (tok) => {
+      if (tok.isOperator) return null;
+      const hit = checkToken(tok.value, cmdBase, tok);
+      if (hit) return hit;
+
+      // Cross-platform safety: check raw Windows backslash paths (e.g. `.claude\role-os\capabilities.json`)
+      // that POSIX unescaping would otherwise collapse into `.clauderole-oscapabilities.json`.
+      if (tok.raw && tok.raw.includes("\\") && !tok.raw.includes("'") && !tok.raw.includes('"')) {
+        const rawHit = checkToken(tok.raw, cmdBase, null);
+        if (rawHit) return rawHit;
+      }
+
+      // Handle `of=<path>` (e.g. `dd if=/dev/zero of=.claude/settings.json`)
+      if (tok.value.includes("=")) {
+        const eqIdx = tok.value.indexOf("=");
+        const rhs = tok.value.slice(eqIdx + 1);
+        const rhsHit = checkToken(rhs, cmdBase);
+        if (rhsHit) return rhsHit;
+      }
+
+      // Block obfuscated substitutions or indirect variables targeting protected paths
+      if (tok.hasCommandSubst || tok.hasIndirectVar) {
+        const hint = textHasHint(tok.value, activeHints) ||
+          tok.substitutions.map((s) => textHasHint(s, activeHints)).find(Boolean);
+        if (hint) {
+          return onlyManifest ? CAPABILITIES_FILE : hint;
+        }
+        // Check if a tainted variable was assigned a value mentioning a protected path
+        for (const varName of tok.usedVars) {
+          if (seg.taintedSnapshot.has(varName)) {
+            const val = seg.varsSnapshot.get(varName) || "";
+            const varHint = textHasHint(val, activeHints);
+            if (varHint) {
+              return onlyManifest ? CAPABILITIES_FILE : varHint;
+            }
+          }
+        }
+      }
+
+      // Sub-tokenize inline scripts (`node -e`, `python -c`, etc.)
+      if (inlineScript) {
+        for (const subTok of splitSubTokens(tok.value)) {
+          const subHit = checkToken(subTok, cmdBase);
+          if (subHit) return subHit;
+        }
+      }
+      return null;
+    };
+
+    // Always inspect redirection targets first, then all non-operator word tokens in the segment.
+    for (const rtok of seg.redirTargets) {
+      const hit = inspectToken(rtok);
+      if (hit) return hit;
+    }
+    for (const tok of seg.tokens) {
+      const hit = inspectToken(tok);
       if (hit) return hit;
     }
   }
 
-  // Fallback full-command token scan (catches nested subshells or inline strings like `node -e "...capabilities.json..."`)
-  const allTokens = command.split(/[\s'"`()=,;|&<>]+/);
-  for (const tok of allTokens) {
-    const hit = checkToken(tok, segmentCwd);
-    if (hit) return hit;
-  }
-
   return null;
 }
+
+// ── Public control-file & state-key guard API ────────────────────────────────
 
 /**
  * Determine whether a tool call attempts to write, edit, redirect to, or otherwise mutate
@@ -389,9 +2456,51 @@ export function targetsControlFileWrite(cwd, toolName, call) {
   return null;
 }
 
+function checkStateKeyAccess(cwd, toolName, call) {
+  if (!call || typeof call !== "object") return null;
+  if (toolName === "Read" || FILE_WRITE_TOOLS.has(toolName)) {
+    const candidates = [call.file_path, call.path, call.notebook_path];
+    for (const p of candidates) {
+      if (typeof p === "string" && p) {
+        const hit = matchProtectedStateKeyPath(p, cwd);
+        if (hit) return hit;
+      }
+    }
+    return null;
+  }
+  if (toolName === "Glob") {
+    if (typeof call.path === "string" && call.path) {
+      const pathHit = matchProtectedStateKeyPath(call.path, cwd);
+      if (pathHit) return pathHit;
+    }
+    if (typeof call.pattern === "string" && call.pattern) {
+      const base = typeof call.path === "string" && call.path ? call.path : cwd;
+      const patHit = matchProtectedStateKeyPath(call.pattern, cwd, base);
+      if (patHit) return patHit;
+    }
+    return null;
+  }
+  if (toolName === "Grep") {
+    if (typeof call.path === "string" && call.path) {
+      const pathHit = matchProtectedStateKeyPath(call.path, cwd);
+      if (pathHit) return pathHit;
+    }
+    if (typeof call.glob === "string" && call.glob) {
+      const base = typeof call.path === "string" && call.path ? call.path : cwd;
+      const globHit = matchProtectedStateKeyPath(call.glob, cwd, base);
+      if (globHit) return globHit;
+    }
+    return null;
+  }
+  if (toolName === "Bash" && typeof call.command === "string" && call.command) {
+    return extractBashStateKeyTarget(cwd, call.command);
+  }
+  return null;
+}
+
 /**
- * Unconditional Role OS control-file write protection (runs on every PreToolUse call,
- * independent of `ROLEOS_CAPABILITY_GATE`). Fails closed on unexpected evaluation errors.
+ * Unconditional Role OS control-file & HMAC state-key protection (runs on every PreToolUse
+ * call, independent of `ROLEOS_CAPABILITY_GATE`). Fails closed on unexpected evaluation errors.
  *
  * @param {string} cwd
  * @param {string} toolName
@@ -401,6 +2510,26 @@ export function targetsControlFileWrite(cwd, toolName, call) {
 export function checkControlFileProtection(cwd, toolName, toolInput) {
   try {
     const call = toolInput && typeof toolInput === "object" ? toolInput : {};
+
+    // 1. Block ANY read/write/glob/grep/bash access to the out-of-repo HMAC state-key file/dir.
+    const stateKeyHit = checkStateKeyAccess(cwd, toolName, call);
+    if (stateKeyHit) {
+      return {
+        denied: true,
+        action: "state-key:access",
+        target: stateKeyHit,
+        reason:
+          `Role OS control-file protection: accessing session-state HMAC key path "${stateKeyHit}" is forbidden. ` +
+          `Agents cannot read, copy, or modify the session-state signing key.`,
+      };
+    }
+
+    // 2. Fast-path allow non-state-key Read/Glob/Grep calls.
+    if (toolName === "Read" || toolName === "Glob" || toolName === "Grep") {
+      return { denied: false };
+    }
+
+    // 3. Block Write/Edit/NotebookEdit/Bash mutations targeting Role OS control files/dirs.
     const target = targetsControlFileWrite(cwd, toolName, call);
     if (!target) return { denied: false };
     if (target === CAPABILITIES_FILE) {
@@ -431,26 +2560,138 @@ export function checkControlFileProtection(cwd, toolName, toolInput) {
   }
 }
 
+// ── Opt-in irreversible-action capability gate (token-based) ─────────────────
+
 /** Opt-in flag, mirroring conformanceConsultEnabled(). Default OFF. */
 export function capabilityGateEnabled() {
   const v = process.env.ROLEOS_CAPABILITY_GATE;
   return v === "1" || v === "true";
 }
 
-const _bash = (re) => (toolName, call) =>
-  toolName === "Bash" && typeof call?.command === "string" && re.test(call.command);
+function hasSubcommandAfter(args, first, seconds) {
+  const firstIdx = args.findIndex((a) => a.value === first);
+  if (firstIdx === -1) return false;
+  for (let i = firstIdx + 1; i < args.length; i++) {
+    if (seconds.includes(args[i].value)) return true;
+  }
+  return false;
+}
+
+function checkSegmentGatedActions(seg, matched, depth, initVars, initTainted) {
+  const { bin, binToken, args } = unwrapCommandTokens(seg.commandTokens);
+
+  // Recurse into command substitutions (`$(...)`, backticks)
+  for (const tok of seg.tokens) {
+    for (const sub of tok.substitutions) {
+      collectGatedActions(sub, matched, depth + 1, initVars, initTainted);
+    }
+  }
+  for (const asg of seg.assignments) {
+    for (const sub of asg.substitutions) {
+      collectGatedActions(sub, matched, depth + 1, initVars, initTainted);
+    }
+  }
+
+  // Recurse into shell wrappers (`bash -c`, `sh -c`, `eval`, `pwsh -Command`)
+  for (const script of getShellWrapperScripts(bin, args)) {
+    collectGatedActions(script, matched, depth + 1, initVars, initTainted);
+  }
+
+  const argVals = args.map((a) => a.value);
+  const dynamicCmd = Boolean(binToken && (binToken.hasCommandSubst || binToken.hasIndirectVar));
+  const subHintText = binToken
+    ? binToken.substitutions.join(" ") + " " + (binToken.usedVars.map((n) => initVars?.get(n) || "").join(" "))
+    : "";
+
+  // Exact dequoted/expanded executable + subcommand matching
+  if (bin === "npm" || bin === "pnpm" || bin === "yarn") {
+    if (argVals.includes("publish")) matched.add("npm:publish");
+    for (const a of args) {
+      if ((a.hasCommandSubst || a.hasIndirectVar) && (a.hasIndirectVar || a.substitutions.some((s) => s.toLowerCase().includes("publish")))) {
+        matched.add("npm:publish");
+      }
+    }
+  }
+  if (bin === "twine" && argVals.includes("upload")) matched.add("pypi:publish");
+  if (bin === "uv" && argVals.includes("publish")) matched.add("pypi:publish");
+  if (bin === "gh") {
+    if (hasSubcommandAfter(args, "release", ["create"])) matched.add("gh:release");
+    if (hasSubcommandAfter(args, "pr", ["create"])) matched.add("gh:pr-create");
+    if (hasSubcommandAfter(args, "repo", ["edit", "delete"])) matched.add("gh:repo-edit");
+  }
+  if (bin === "git") {
+    if (argVals.includes("push")) matched.add("git:push");
+    for (const a of args) {
+      if ((a.hasCommandSubst || a.hasIndirectVar) && (a.hasIndirectVar || a.substitutions.some((s) => s.toLowerCase().includes("push")))) {
+        matched.add("git:push");
+      }
+    }
+  }
+  if (bin === "gh-pages" || (bin === "npx" && argVals.includes("gh-pages"))) {
+    matched.add("pages:deploy");
+  }
+  if (hasSubcommandAfter(seg.commandTokens, "pages", ["deploy"])) {
+    matched.add("pages:deploy");
+  }
+
+  // Obfuscated command word (e.g. `$(echo git) push`, `g$(echo it) push`, `${!cmd} push`, `c=$(echo npm); $c publish`)
+  if (dynamicCmd) {
+    if (argVals.includes("publish")) {
+      if (subHintText.includes("uv")) matched.add("pypi:publish");
+      else matched.add("npm:publish");
+    }
+    if (argVals.includes("upload")) matched.add("pypi:publish");
+    if (argVals.includes("push")) matched.add("git:push");
+    if (hasSubcommandAfter(args, "release", ["create"])) matched.add("gh:release");
+    if (hasSubcommandAfter(args, "pr", ["create"])) matched.add("gh:pr-create");
+    if (hasSubcommandAfter(args, "repo", ["edit", "delete"])) matched.add("gh:repo-edit");
+    if (hasSubcommandAfter(args, "pages", ["deploy"])) matched.add("pages:deploy");
+    if (GATED_BINARY_NAMES.has(commandBasename(subHintText.trim()))) {
+      // Check if substitution text names a gated binary directly
+      const lowHint = subHintText.toLowerCase();
+      if (lowHint.includes("gh-pages")) matched.add("pages:deploy");
+    }
+  }
+}
+
+function collectGatedActions(command, matched, depth = 0, initVars = null, initTainted = null) {
+  if (typeof command !== "string" || !command || depth > MAX_SHELL_DEPTH) return matched;
+  const { segments } = parseShellCommands(command, initVars, initTainted);
+  for (const seg of segments) {
+    checkSegmentGatedActions(seg, matched, depth, seg.varsSnapshot, seg.taintedSnapshot);
+  }
+  return matched;
+}
+
+/**
+ * Evaluate a Bash command string using the linear-time POSIX tokenizer (with dequoting,
+ * escape handling, line continuation joining, variable tracking, shell wrappers, and
+ * obfuscated command-substitution detection) and return the Set of matched gated action IDs.
+ *
+ * @param {string} command
+ * @returns {Set<string>}
+ */
+export function matchGatedActionsInCommand(command) {
+  const matched = new Set();
+  return collectGatedActions(command, matched);
+}
+
+const _bashAction = (actionId) => (toolName, call) =>
+  toolName === "Bash" &&
+  typeof call?.command === "string" &&
+  matchGatedActionsInCommand(call.command).has(actionId);
 
 /**
  * The GATED SET — the irreversible / world-touching actions from the NAMED_COMPENSATORS standard.
  */
 export const GATED_ACTIONS = [
-  { id: "npm:publish", label: "npm/pnpm/yarn publish", test: _bash(/\b(?:npm|pnpm|yarn)\b[^|;&\n]*\bpublish\b/) },
-  { id: "pypi:publish", label: "PyPI publish (twine/uv)", test: _bash(/\btwine\b[^|;&\n]*\bupload\b|\buv\b[^|;&\n]*\bpublish\b/) },
-  { id: "gh:release", label: "gh release create", test: _bash(/\bgh\b[^|;&\n]*\brelease\b[^|;&\n]*\bcreate\b/) },
-  { id: "gh:pr-create", label: "gh pr create", test: _bash(/\bgh\b[^|;&\n]*\bpr\b[^|;&\n]*\bcreate\b/) },
-  { id: "gh:repo-edit", label: "gh repo edit/delete", test: _bash(/\bgh\b[^|;&\n]*\brepo\b[^|;&\n]*\b(?:edit|delete)\b/) },
-  { id: "git:push", label: "git push", test: _bash(/\bgit\b[^|;&\n]*\bpush\b/) },
-  { id: "pages:deploy", label: "GitHub Pages / gh-pages deploy", test: _bash(/\bgh-pages\b|\bpages\b[^|;&\n]*\bdeploy\b/) },
+  { id: "npm:publish", label: "npm/pnpm/yarn publish", test: _bashAction("npm:publish") },
+  { id: "pypi:publish", label: "PyPI publish (twine/uv)", test: _bashAction("pypi:publish") },
+  { id: "gh:release", label: "gh release create", test: _bashAction("gh:release") },
+  { id: "gh:pr-create", label: "gh pr create", test: _bashAction("gh:pr-create") },
+  { id: "gh:repo-edit", label: "gh repo edit/delete", test: _bashAction("gh:repo-edit") },
+  { id: "git:push", label: "git push", test: _bashAction("git:push") },
+  { id: "pages:deploy", label: "GitHub Pages / gh-pages deploy", test: _bashAction("pages:deploy") },
 ];
 
 /**
@@ -535,8 +2776,9 @@ function _grantHint(kind, actionId) {
  * Capability gate for a proposed tool call.
  *
  * OPT-IN: when disabled it ALWAYS returns { denied:false } (pure no-op). When enabled, a gated
- * irreversible action (or write to a protected Role OS control file) is DENIED (fail-closed).
- * Any unexpected runtime error while enabled also fails CLOSED (`{ denied: true }`).
+ * irreversible action (or write to a protected Role OS control file / access to the HMAC
+ * state-key path) is DENIED (fail-closed). Any unexpected runtime error while enabled also
+ * fails CLOSED (`{ denied: true }`).
  *
  * @param {string} cwd
  * @param {string} toolName
@@ -550,13 +2792,18 @@ export function capabilityGate(cwd, toolName, toolInput, opts = {}) {
   try {
     const call = toolInput && typeof toolInput === "object" ? toolInput : {};
 
-    // Control-file / self-grant protection.
+    // Control-file / state-key / self-grant protection.
     const controlCheck = checkControlFileProtection(cwd, toolName, call);
     if (controlCheck.denied) {
       return controlCheck;
     }
 
-    matched = GATED_ACTIONS.filter((a) => a.test(toolName, call));
+    if (toolName === "Bash" && typeof call.command === "string") {
+      const actionIds = matchGatedActionsInCommand(call.command);
+      matched = GATED_ACTIONS.filter((a) => actionIds.has(a.id));
+    } else {
+      matched = GATED_ACTIONS.filter((a) => a.test(toolName, call));
+    }
     if (matched.length === 0) return { denied: false };
 
     let manifest;
