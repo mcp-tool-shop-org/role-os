@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { buildEvidence, runOffloadPanel, applyLocalPanel } from "../src/citation-panel.mjs";
+import { buildEvidence, runOffloadPanel, runOffloadPanelAsync, applyLocalPanel } from "../src/citation-panel.mjs";
 import { runCitationGate } from "../src/verify-citations.mjs";
 import { exitCodeFor } from "../src/verify-citations-cmd.mjs";
 
@@ -117,6 +117,92 @@ describe("runOffloadPanel", () => {
 
   it("garbage stdout -> error verdict, unreachable when nothing parsed", () => {
     const p = runOffloadPanel(SUP, { exec: () => ({ status: 1, stdout: "not json", stderr: "boom" }) });
+    assert.equal(p.reachable, false);
+    assert.equal(p.unreachable, true);
+    assert.equal(p.perCitation[0].panel_verdict, "error");
+  });
+});
+
+// ── runOffloadPanelAsync (2dfb7e4c) ──────────────────────────────────────────────────────────
+
+describe("runOffloadPanelAsync", () => {
+  it("runs with bounded concurrency, preserves citation order, and matches PanelResult shape", async () => {
+    const items = Array.from({ length: 5 }, (_, i) => ({
+      id: `c${i}`,
+      identifier: `arXiv:2402.0000${i}`,
+      claim: `claim ${i}`,
+      evidence: i === 2 ? "" : `Title: T${i}\n\nAbstract ${i}`,
+    }));
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const asyncExec = async (_cmd, args) => {
+      inFlight += 1;
+      if (inFlight > maxInFlight) maxInFlight = inFlight;
+      await new Promise((r) => setTimeout(r, 20));
+      inFlight -= 1;
+      const claim = args[args.indexOf("--claim") + 1];
+      const verdict = claim === "claim 3" ? "refuted" : "supported";
+      return {
+        status: 0,
+        stdout: JSON.stringify({
+          verdict,
+          mode: "panel",
+          seats: [{ model: "qwen3-14b", verdict }, { model: "mistral-nemo-12b", verdict }],
+        }),
+        stderr: "",
+      };
+    };
+
+    const p = await runOffloadPanelAsync(items, { exec: asyncExec, concurrency: 2 });
+    assert.equal(maxInFlight, 2);
+    assert.equal(p.reachable, true);
+    assert.equal(p.checked, 4);
+    assert.deepEqual(p.perCitation.map((x) => x.id), ["c0", "c1", "c2", "c3", "c4"]);
+    assert.equal(p.perCitation[2].panel_verdict, "no_evidence");
+    assert.equal(p.disagreements.length, 1);
+    assert.equal(p.disagreements[0].id, "c3");
+    assert.deepEqual(p.seats, ["qwen3-14b", "mistral-nemo-12b"]);
+
+    const gated = applyLocalPanel({ verdict: "accept", pass: true, blocking: false, advisory: false, citations: [] }, p);
+    assert.equal(gated.pass, false);
+    assert.equal(gated.verdict, "escalate");
+    assert.equal(gated.reason, "local_panel_disagreement");
+  });
+
+  it("short-circuits remaining citations on ENOENT and marks unreachable", async () => {
+    const items = Array.from({ length: 4 }, (_, i) => ({
+      id: `c${i}`, identifier: `id-${i}`, claim: `x${i}`, evidence: "E",
+    }));
+    let calls = 0;
+    const enoentExec = async () => {
+      calls += 1;
+      const err = new Error("spawn python ENOENT");
+      err.code = "ENOENT";
+      throw err;
+    };
+    const p = await runOffloadPanelAsync(items, { exec: enoentExec, concurrency: 1 });
+    assert.equal(calls, 1, "ENOENT must short-circuit remaining citations");
+    assert.equal(p.reachable, false);
+    assert.equal(p.unreachable, true);
+  });
+
+  it("returns unconfigured unreachable result when no script is set and default exec is used", async () => {
+    const prev = process.env.OFFLOAD_SCRIPT;
+    try {
+      delete process.env.OFFLOAD_SCRIPT;
+      const p = await runOffloadPanelAsync(SUP, { script: "" });
+      assert.equal(p.reachable, false);
+      assert.equal(p.unreachable, true);
+      assert.match(p.detail, /panel not configured/);
+    } finally {
+      if (prev !== undefined) process.env.OFFLOAD_SCRIPT = prev;
+    }
+  });
+
+  it("marks garbage stdout as error verdict and unreachable when nothing parsed", async () => {
+    const p = await runOffloadPanelAsync(SUP, {
+      exec: async () => ({ status: 1, stdout: "not json", stderr: "boom" }),
+    });
     assert.equal(p.reachable, false);
     assert.equal(p.unreachable, true);
     assert.equal(p.perCitation[0].panel_verdict, "error");

@@ -16,22 +16,26 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, rmSync, readFileSync, writeFileSync, existsSync } from "node:fs";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
-import { scaffoldHooks } from "../src/hooks.mjs";
+import { fileURLToPath } from "node:url";
+import { scaffoldHooks, saveSessionState } from "../src/hooks.mjs";
+import { capabilityGate } from "../src/specialist/capability-gate.mjs";
 
+const HERE = dirname(fileURLToPath(import.meta.url));
+const REPO_HOOK = join(HERE, "..", ".claude", "hooks", "pre-tool-use.mjs");
 const TEST_DIR = join(tmpdir(), `roleos-regr-cap-hook-${process.pid}`);
 const HOOK = join(TEST_DIR, ".claude", "hooks", "pre-tool-use.mjs");
 
-function runHook({ command, env = {} }) {
+function runHook({ toolName = "Bash", toolInput, command, env = {}, hookPath = HOOK, cwd = TEST_DIR }) {
   const input = JSON.stringify({
-    tool_name: "Bash",
-    tool_input: { command },
-    cwd: TEST_DIR,
+    tool_name: toolName,
+    tool_input: toolInput !== undefined ? toolInput : { command },
+    cwd,
   });
   // The scaffolded hook lives outside any node_modules tree (OS tmpdir), exactly like an
   // npx/global-install consumer repo — a bare "role-os/..." import CANNOT resolve here.
-  return spawnSync("node", [HOOK], {
+  return spawnSync("node", [hookPath], {
     encoding: "utf-8",
     input,
     timeout: 15000,
@@ -91,5 +95,181 @@ describe("C6 — generated PreToolUse hook is self-contained", () => {
   it("exits 0 (no-op) when the gate is disabled — the default", () => {
     const r = runHook({ command: "npm publish" });
     assert.equal(r.status, 0, "gate is opt-in: default OFF must not block anything");
+  });
+});
+
+describe("2bf9d849 — library vs generated hook vs repo hook parity matrix", () => {
+  const MATRIX_DIR = join(tmpdir(), `roleos-cap-parity-${process.pid}`);
+  const MATRIX_HOOK = join(MATRIX_DIR, ".claude", "hooks", "pre-tool-use.mjs");
+  const CAP_PATH = join(MATRIX_DIR, ".claude", "role-os", "capabilities.json");
+
+  before(() => {
+    rmSync(MATRIX_DIR, { recursive: true, force: true });
+    mkdirSync(join(MATRIX_DIR, ".claude", "role-os"), { recursive: true });
+    scaffoldHooks(MATRIX_DIR);
+  });
+
+  after(() => {
+    rmSync(MATRIX_DIR, { recursive: true, force: true });
+  });
+
+  const cases = [
+    {
+      name: "chained command with only first action granted -> deny",
+      manifest: JSON.stringify({ "gh:pr-create": { granted: true, expires: "2099-01-01" } }),
+      toolName: "Bash",
+      toolInput: { command: "gh pr create --title x && git push origin main" },
+      expectDenied: true,
+    },
+    {
+      name: "chained command with all actions granted -> allow",
+      manifest: JSON.stringify({
+        "gh:pr-create": { granted: true, expires: "2099-01-01" },
+        "git:push": { granted: true, expires: "2099-01-01" },
+      }),
+      toolName: "Bash",
+      toolInput: { command: "gh pr create --title x && git push origin main" },
+      expectDenied: false,
+    },
+    {
+      name: "Write targeting .claude/role-os/capabilities.json -> deny",
+      manifest: JSON.stringify({}),
+      toolName: "Write",
+      toolInput: { file_path: "./.claude/role-os/capabilities.json", content: "{}" },
+      expectDenied: true,
+    },
+    {
+      name: "Edit targeting Windows backslash capabilities.json -> deny",
+      manifest: JSON.stringify({}),
+      toolName: "Edit",
+      toolInput: { file_path: ".claude\\role-os\\capabilities.json", old_string: "a", new_string: "b" },
+      expectDenied: true,
+    },
+    {
+      name: "NotebookEdit targeting normalized capabilities.json -> deny",
+      manifest: JSON.stringify({}),
+      toolName: "NotebookEdit",
+      toolInput: { notebook_path: "sub/../.claude/role-os/capabilities.json" },
+      expectDenied: true,
+    },
+    {
+      name: "Bash redirection to capabilities.json -> deny",
+      manifest: JSON.stringify({}),
+      toolName: "Bash",
+      toolInput: { command: "echo '{\"git:push\":{\"granted\":true}}' > .claude/role-os/capabilities.json" },
+      expectDenied: true,
+    },
+    {
+      name: "array manifest -> fail closed",
+      manifest: "[]",
+      toolName: "Bash",
+      toolInput: { command: "git push" },
+      expectDenied: true,
+    },
+    {
+      name: "malformed JSON manifest -> fail closed",
+      manifest: "{bad json",
+      toolName: "Bash",
+      toolInput: { command: "git push" },
+      expectDenied: true,
+    },
+    {
+      name: "non-string expires (null) -> fail closed",
+      manifest: JSON.stringify({ "git:push": { granted: true, expires: null } }),
+      toolName: "Bash",
+      toolInput: { command: "git push" },
+      expectDenied: true,
+    },
+    {
+      name: "non-string expires (number) -> fail closed",
+      manifest: JSON.stringify({ "git:push": { granted: true, expires: 9999999999999 } }),
+      toolName: "Bash",
+      toolInput: { command: "git push" },
+      expectDenied: true,
+    },
+    {
+      name: "non-string expires (boolean) -> fail closed",
+      manifest: JSON.stringify({ "git:push": { granted: true, expires: true } }),
+      toolName: "Bash",
+      toolInput: { command: "git push" },
+      expectDenied: true,
+    },
+    {
+      name: "unparseable expires string -> fail closed",
+      manifest: JSON.stringify({ "git:push": { granted: true, expires: "next-tuesday" } }),
+      toolName: "Bash",
+      toolInput: { command: "git push" },
+      expectDenied: true,
+    },
+  ];
+
+  for (const tc of cases) {
+    it(tc.name, () => {
+      writeFileSync(CAP_PATH, tc.manifest, "utf-8");
+      const lib = capabilityGate(MATRIX_DIR, tc.toolName, tc.toolInput, { force: true });
+      const gen = runHook({
+        hookPath: MATRIX_HOOK,
+        cwd: MATRIX_DIR,
+        toolName: tc.toolName,
+        toolInput: tc.toolInput,
+        env: { ROLEOS_CAPABILITY_GATE: "1" },
+      });
+      const repo = runHook({
+        hookPath: REPO_HOOK,
+        cwd: MATRIX_DIR,
+        toolName: tc.toolName,
+        toolInput: tc.toolInput,
+        env: { ROLEOS_CAPABILITY_GATE: "1" },
+      });
+      assert.equal(lib.denied, tc.expectDenied, `library verdict mismatch for: ${tc.name}`);
+      assert.equal(gen.status, tc.expectDenied ? 2 : 0, `generated hook mismatch (stderr: ${gen.stderr})`);
+      assert.equal(repo.status, tc.expectDenied ? 2 : 0, `repo hook mismatch (stderr: ${repo.stderr})`);
+    });
+  }
+});
+
+describe("b341da0c — generated & repo PreToolUse hooks enforce role envelopes", () => {
+  const ENV_DIR = join(tmpdir(), `roleos-role-env-${process.pid}`);
+  const ENV_HOOK = join(ENV_DIR, ".claude", "hooks", "pre-tool-use.mjs");
+
+  before(() => {
+    rmSync(ENV_DIR, { recursive: true, force: true });
+    mkdirSync(ENV_DIR, { recursive: true });
+    scaffoldHooks(ENV_DIR);
+  });
+
+  after(() => {
+    rmSync(ENV_DIR, { recursive: true, force: true });
+  });
+
+  it("read-only role (Brand Guardian) denies Bash/Write/Edit/NotebookEdit and allows Read/Glob/Grep", () => {
+    saveSessionState(ENV_DIR, { activeRole: "Brand Guardian", activePack: null, toolsUsed: [] });
+    for (const toolName of ["Bash", "Write", "Edit", "NotebookEdit"]) {
+      const gen = runHook({ hookPath: ENV_HOOK, cwd: ENV_DIR, toolName, toolInput: {} });
+      const repo = runHook({ hookPath: REPO_HOOK, cwd: ENV_DIR, toolName, toolInput: {} });
+      assert.equal(gen.status, 2, `generated hook must deny ${toolName}`);
+      assert.match(gen.stderr, /Brand Guardian/);
+      assert.match(gen.stderr, new RegExp(toolName));
+      assert.match(gen.stderr, /Read, Glob, Grep/);
+      assert.equal(repo.status, 2, `repo hook must deny ${toolName}`);
+    }
+    for (const toolName of ["Read", "Glob", "Grep"]) {
+      const gen = runHook({ hookPath: ENV_HOOK, cwd: ENV_DIR, toolName, toolInput: {} });
+      const repo = runHook({ hookPath: REPO_HOOK, cwd: ENV_DIR, toolName, toolInput: {} });
+      assert.equal(gen.status, 0, `generated hook must allow ${toolName}: ${gen.stderr}`);
+      assert.equal(repo.status, 0, `repo hook must allow ${toolName}: ${repo.stderr}`);
+    }
+  });
+
+  it("unknown activeRole fails closed to Read/Glob/Grep; null activeRole skips filtering", () => {
+    saveSessionState(ENV_DIR, { activeRole: "Unknown Custom Role", activePack: null, toolsUsed: [] });
+    const denied = runHook({ hookPath: ENV_HOOK, cwd: ENV_DIR, toolName: "Bash", toolInput: { command: "ls" } });
+    assert.equal(denied.status, 2);
+    const allowed = runHook({ hookPath: ENV_HOOK, cwd: ENV_DIR, toolName: "Read", toolInput: {} });
+    assert.equal(allowed.status, 0);
+
+    saveSessionState(ENV_DIR, { activeRole: null, activePack: null, toolsUsed: [] });
+    const unrouted = runHook({ hookPath: ENV_HOOK, cwd: ENV_DIR, toolName: "Bash", toolInput: { command: "ls" } });
+    assert.equal(unrouted.status, 0);
   });
 });

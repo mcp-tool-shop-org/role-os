@@ -154,3 +154,104 @@ test("onPreToolUse allows a granted gated action", () => {
   );
   assert.equal(r.deny, undefined);
 });
+
+// ── Multi-command evaluation (2bf9d849) ───────────────────────────────────────
+
+test("chained Bash command denies when ANY matched action lacks a grant", () => {
+  const r = capabilityGate("/x", "Bash", bash("gh pr create --title x && git push origin main"), {
+    force: true,
+    capabilities: { "gh:pr-create": { granted: true } },
+  });
+  assert.equal(r.denied, true);
+  assert.equal(r.action, "git:push");
+});
+
+test("chained Bash command allows only when ALL matched actions have valid grants", () => {
+  const at = Date.parse("2026-06-08");
+  const ok = capabilityGate("/x", "Bash", bash("gh pr create --title x && git push origin main"), {
+    force: true,
+    capabilities: {
+      "gh:pr-create": { granted: true, expires: "2030-01-01" },
+      "git:push": { granted: true, expires: "2030-01-01" },
+    },
+    now: at,
+  });
+  assert.equal(ok.denied, false);
+
+  const secondExpired = capabilityGate("/x", "Bash", bash("gh pr create && git push"), {
+    force: true,
+    capabilities: {
+      "gh:pr-create": { granted: true, expires: "2030-01-01" },
+      "git:push": { granted: true, expires: "2020-01-01" },
+    },
+    now: at,
+  });
+  assert.equal(secondExpired.denied, true);
+  assert.equal(secondExpired.action, "git:push");
+});
+
+// ── Self-grant / manifest write protection (2bf9d849) ─────────────────────────
+
+test("denies Write, Edit, and NotebookEdit targeting capabilities.json (relative, ./, ../, Windows paths)", () => {
+  const dir = tempDir();
+  const cases = [
+    ["Write", { file_path: ".claude/role-os/capabilities.json", content: "{}" }],
+    ["Write", { file_path: "./.claude/role-os/capabilities.json", content: "{}" }],
+    ["Edit", { file_path: ".claude\\role-os\\capabilities.json", old_string: "a", new_string: "b" }],
+    ["Edit", { file_path: "sub/../.claude/role-os/../role-os/capabilities.json", old_string: "a", new_string: "b" }],
+    ["NotebookEdit", { notebook_path: join(dir, ".claude", "role-os", "capabilities.json") }],
+    ["Write", { path: ".claude/role-os/capabilities.json" }],
+  ];
+  for (const [toolName, input] of cases) {
+    const r = capabilityGate(dir, toolName, input, { force: true, capabilities: {} });
+    assert.equal(r.denied, true, `${toolName} on ${JSON.stringify(input)} must be denied`);
+    assert.equal(r.action, "capabilities:write");
+    assert.match(r.reason, /capabilities\.json/);
+  }
+});
+
+test("denies Bash write/redirection/mutation commands targeting capabilities.json while allowing reads", () => {
+  const dir = tempDir();
+  const blocked = [
+    "echo '{}' > .claude/role-os/capabilities.json",
+    "printf '{}' >> ./.claude/role-os/capabilities.json",
+    "tee .claude\\role-os\\capabilities.json",
+    "cp evil.json .claude/role-os/../role-os/capabilities.json",
+    "rm .claude/role-os/capabilities.json",
+    "sed -i 's/false/true/' .claude/role-os/capabilities.json",
+    `node -e "require('fs').writeFileSync('.claude/role-os/capabilities.json', '{}')"`,
+  ];
+  for (const cmd of blocked) {
+    const r = capabilityGate(dir, "Bash", bash(cmd), { force: true, capabilities: {} });
+    assert.equal(r.denied, true, `Bash command must be denied: ${cmd}`);
+    assert.equal(r.action, "capabilities:write");
+  }
+
+  const readOnly = capabilityGate(dir, "Bash", bash("cat .claude/role-os/capabilities.json"), {
+    force: true,
+    capabilities: {},
+  });
+  assert.equal(readOnly.denied, false);
+
+  const otherFile = capabilityGate(dir, "Write", { file_path: "src/index.mjs", content: "" }, {
+    force: true,
+    capabilities: {},
+  });
+  assert.equal(otherFile.denied, false);
+});
+
+test("strict manifest validation denies arrays, prototype keys, and non-string/bad expires", () => {
+  const arr = capabilityGate("/x", "Bash", bash("git push"), { force: true, capabilities: [] });
+  assert.equal(arr.denied, true);
+  assert.match(arr.reason, /expected a JSON object, got array/);
+
+  const nonStrings = [null, 1999999999999, true, false, {}, "not-a-date"];
+  for (const expires of nonStrings) {
+    const r = capabilityGate("/x", "Bash", bash("git push"), {
+      force: true,
+      capabilities: { "git:push": { granted: true, expires } },
+    });
+    assert.equal(r.denied, true, `expires=${JSON.stringify(expires)} must fail closed`);
+    assert.match(r.reason, /unparseable "expires"/);
+  }
+});

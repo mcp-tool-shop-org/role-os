@@ -50,12 +50,31 @@ import {
   resolveShadowConfig,
 } from "./shadow.mjs";
 import { logDispatchInput } from "./field-log.mjs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 const DEFAULT_REGISTRY_PATH = ".role-os/specialists.json";
 const DEFAULT_STATE_PATH = ".role-os/specialist-state.json";
 const DEFAULT_EVENTS_PATH = ".role-os/specialist-events.jsonl";
 const DEFAULT_WINDOW = 200;
+
+/**
+ * Per-path in-process promise queue serializing `specialist-state.json` read-modify-write
+ * updates so concurrent dispatches and background shadow probes never clobber quota entries,
+ * probe counters, or sticky halts.
+ */
+const _stateQueues = new Map();
+
+function withStateLock(statePath, fn) {
+  const key = resolve(statePath);
+  const prev = _stateQueues.get(key) || Promise.resolve();
+  const next = prev.then(fn, fn);
+  const tail = next.then(
+    () => { if (_stateQueues.get(key) === tail) _stateQueues.delete(key); },
+    () => { if (_stateQueues.get(key) === tail) _stateQueues.delete(key); },
+  );
+  _stateQueues.set(key, tail);
+  return next;
+}
 
 /**
  * @typedef {object} DispatchReceipt
@@ -85,9 +104,11 @@ const DEFAULT_WINDOW = 200;
  * @param {object} [params.classifier]        gate classifier (scoreFn + oodFn)
  * @param {Function} [params.httpFn]          injectable HTTP for the specialist call
  * @param {object} [params.shadow]            { K, N, tau } overrides
+ * @param {boolean} [params.syncShadow=false] when true, await shadow probe inline before returning
+ * @param {(err:Error) => void} [params.onShadowError] optional hook for background shadow probe errors
  * @param {number} [params.windowSize]        quota window size; default 200
  * @param {number} [params.timeoutMs]         specialist call timeout
- * @returns {Promise<{ result: *, receipt: DispatchReceipt }>}
+ * @returns {Promise<{ result: *, receipt: DispatchReceipt, shadowProbe: Promise<object>|null }>}
  */
 export async function dispatchSpecialist({
   role,
@@ -100,6 +121,8 @@ export async function dispatchSpecialist({
   classifier = defaultClassifier,
   httpFn,
   shadow: shadowCfg = {},
+  syncShadow = false,
+  onShadowError,
   windowSize = DEFAULT_WINDOW,
   timeoutMs,
 }) {
@@ -147,6 +170,7 @@ export async function dispatchSpecialist({
     const code = stateLoadError.code || "STATE_LOAD_ERROR";
     return {
       result,
+      shadowProbe: null,
       receipt: {
         schema: "roleos-specialist-receipt/v1",
         role,
@@ -203,11 +227,6 @@ export async function dispatchSpecialist({
     source = "claude";
   }
 
-  // Record EVERY dispatch (both routes) in the quota window, tagged with the REALIZED source.
-  // The window only rolls when Claude traffic is recorded too — recording only specialist
-  // successes froze the window and locked every role out permanently once the quota tripped.
-  recordDispatch(state, source, windowSize, parseIsoMs(nowIso));
-
   // ── Field-input logging (S5) ─────────────────────────────────────────────────────────────
   // Accumulate the distribution of inputs each role actually sees so the field-vs-exam drift
   // check has something to test against. Both routes are logged, tagged with the realized
@@ -222,60 +241,12 @@ export async function dispatchSpecialist({
     });
   } catch { /* best-effort */ }
 
-  // ── Shadow probe ─────────────────────────────────────────────────────────────────────────
-  // Probes only fire when the dispatch actually went to a specialist (source === "specialist").
-  // A failed-open dispatch already ran Claude; there is nothing left to probe.
-  // A synthetic fail-open claudeFn (e.g. conformance's abstain fallback) is not a second
-  // opinion — probing it would record agreed=false on every Kth serve and sticky-halt.
+  // ── Serialized state update (quota + probe counter) ──────────────────────────────────────
+  // Reload latest state inside the per-path queue before mutating and saving so concurrent
+  // dispatches never drop quota entries, probe increments, or sticky halts.
   let shadow = null;
-  let haltPendingPersist = false;
-  if (source === "specialist") {
-    if (isSyntheticFailOpen(claudeFn)) {
-      shadow = { fired: false, skipped: "synthetic_fail_open" };
-    } else {
-      const c = incrementProbeCounter(state, role);
-      if (shouldShadowProbe(c, K)) {
-        const claudeVerdict = await claudeFn(input);
-        const comparison = compareVerdicts(agreeFn, result, claudeVerdict);
-        if (!comparison.comparable) {
-          // abstain / incomparable — do not record a disagreement
-          resetProbeCounter(state, role);
-          shadow = { fired: false, skipped: "incomparable", counter: c };
-        } else {
-          const agreed = comparison.agreed;
-          const specialist_summary = summarize(result);
-          const claude_summary = summarize(claudeVerdict);
-          recordProbe(eventsPath, {
-            role,
-            ts: nowIso,
-            trace_id: traceId,
-            agreed,
-            specialist_summary,
-            claude_summary,
-          });
-          resetProbeCounter(state, role);
-          const { probes, rate, agreed: agreedCount, shouldHalt } = checkHalt(eventsPath, role, N, tau);
-          shadow = { fired: true, agreed, probes, rate, halt_triggered: shouldHalt };
-          if (shouldHalt && !getHalt(state, role).halted) {
-            const reason = contrastiveHaltMessage({
-              role, probes, rate, tau, specialist_summary, claude_summary,
-            });
-            setHalt(state, role, { reason, since: nowIso });
-            // `agreed` is checkHalt's exact window count — never recompute it lossily from the rate.
-            appendHaltEvent(eventsPath, {
-              role, ts: nowIso, reason, probes, agreed: agreedCount, rate, tau,
-              specialist_summary, claude_summary,
-            });
-            haltPendingPersist = true;
-          }
-        }
-      } else {
-        shadow = { fired: false, counter: c };
-      }
-    }
-  }
+  let fireProbeCounter = null;
 
-  // ── Receipt ──────────────────────────────────────────────────────────────────────────────
   const receipt = {
     schema: "roleos-specialist-receipt/v1",
     role,
@@ -285,31 +256,135 @@ export async function dispatchSpecialist({
     source,
     decision,
     ...(specialistCall ? { specialist_call: stripVerdictFromCall(specialistCall) } : {}),
-    ...(shadow ? { shadow } : {}),
   };
 
-  // ── Persist state ────────────────────────────────────────────────────────────────────────
-  // Halt is a durable andon gate: atomic write, and a persist failure is surfaced rather
-  // than swallowed. Quota/probe counters stay best-effort. The specialist result is attached
-  // to STATE_PERSIST_ERROR so fail-open callers (conformance consult) can still return it.
-  const haltMustPersist = haltPendingPersist || getHalt(state, role).halted;
-  if (haltMustPersist) {
+  await withStateLock(statePath, () => {
+    let latest;
     try {
-      saveState(statePath, state);
-    } catch (err) {
-      receipt.persist_error = String(err && err.message ? err.message : err);
-      const wrapped = new Error(`failed to persist specialist halt to ${statePath}: ${err.message}`);
-      wrapped.code = "STATE_PERSIST_ERROR";
-      wrapped.cause = err;
-      wrapped.result = result;
-      wrapped.receipt = receipt;
-      throw wrapped;
+      latest = loadState(statePath);
+    } catch {
+      latest = state;
     }
-  } else {
-    try { saveState(statePath, state); } catch { /* best-effort for quota/probe counters */ }
+    // Record EVERY dispatch (both routes) in the quota window, tagged with the REALIZED source.
+    recordDispatch(latest, source, windowSize, parseIsoMs(nowIso));
+
+    if (source === "specialist") {
+      if (isSyntheticFailOpen(claudeFn)) {
+        shadow = { fired: false, skipped: "synthetic_fail_open" };
+      } else {
+        const c = incrementProbeCounter(latest, role);
+        if (shouldShadowProbe(c, K)) {
+          resetProbeCounter(latest, role);
+          fireProbeCounter = c;
+          shadow = { fired: true, status: "pending", counter: c };
+        } else {
+          shadow = { fired: false, counter: c };
+        }
+      }
+    }
+
+    if (shadow) receipt.shadow = shadow;
+
+    const haltMustPersist = getHalt(latest, role).halted;
+    if (haltMustPersist) {
+      try {
+        saveState(statePath, latest);
+      } catch (err) {
+        receipt.persist_error = String(err && err.message ? err.message : err);
+        const wrapped = new Error(`failed to persist specialist halt to ${statePath}: ${err.message}`);
+        wrapped.code = "STATE_PERSIST_ERROR";
+        wrapped.cause = err;
+        wrapped.result = result;
+        wrapped.receipt = receipt;
+        throw wrapped;
+      }
+    } else {
+      try { saveState(statePath, latest); } catch { /* best-effort for quota/probe counters */ }
+    }
+  });
+
+  // ── Shadow probe (async off the response path by default) ────────────────────────────────
+  // Probes only fire when the dispatch actually went to a specialist (source === "specialist")
+  // and the counter reached K. Running asynchronously keeps dispatch tail latency free of
+  // Claude round-trips; callers needing deterministic settlement await `shadowProbe` or pass
+  // `{ syncShadow: true }`.
+  if (fireProbeCounter === null) {
+    return { result, receipt, shadowProbe: null };
   }
 
-  return { result, receipt };
+  const runProbe = async () => {
+    const claudeVerdict = await claudeFn(input);
+    const comparison = compareVerdicts(agreeFn, result, claudeVerdict);
+    if (!comparison.comparable) {
+      // abstain / incomparable — do not record a disagreement
+      const settled = { fired: false, skipped: "incomparable", counter: fireProbeCounter };
+      receipt.shadow = settled;
+      return settled;
+    }
+    const agreed = comparison.agreed;
+    const specialist_summary = summarize(result);
+    const claude_summary = summarize(claudeVerdict);
+    recordProbe(eventsPath, {
+      role,
+      ts: nowIso,
+      trace_id: traceId,
+      agreed,
+      specialist_summary,
+      claude_summary,
+    });
+    const { probes, rate, agreed: agreedCount, shouldHalt } = checkHalt(eventsPath, role, N, tau);
+    const settled = { fired: true, status: "settled", agreed, probes, rate, halt_triggered: shouldHalt };
+
+    if (shouldHalt) {
+      await withStateLock(statePath, () => {
+        // Reload latest state inside the serialized queue so concurrent dispatches never lose
+        // quota/probe updates or drop a sticky halt.
+        const fresh = loadState(statePath);
+        if (!getHalt(fresh, role).halted) {
+          const reason = contrastiveHaltMessage({
+            role, probes, rate, tau, specialist_summary, claude_summary,
+          });
+          setHalt(fresh, role, { reason, since: nowIso });
+          // `agreed` is checkHalt's exact window count — never recompute it lossily from the rate.
+          appendHaltEvent(eventsPath, {
+            role, ts: nowIso, reason, probes, agreed: agreedCount, rate, tau,
+            specialist_summary, claude_summary,
+          });
+          try {
+            saveState(statePath, fresh);
+          } catch (err) {
+            receipt.persist_error = String(err && err.message ? err.message : err);
+            const wrapped = new Error(`failed to persist specialist halt to ${statePath}: ${err.message}`);
+            wrapped.code = "STATE_PERSIST_ERROR";
+            wrapped.cause = err;
+            wrapped.result = result;
+            wrapped.receipt = receipt;
+            throw wrapped;
+          }
+        }
+      });
+    }
+
+    receipt.shadow = settled;
+    return settled;
+  };
+
+  if (syncShadow) {
+    const settled = await runProbe();
+    return { result, receipt, shadowProbe: Promise.resolve(settled) };
+  }
+
+  const shadowProbe = runProbe().catch((err) => {
+    if (typeof onShadowError === "function") {
+      try { onShadowError(err); } catch { /* error hook must not mask probe failure */ }
+    }
+    throw err;
+  });
+  // Prevent unhandledRejection crashes for fire-and-forget callers; awaiting `shadowProbe`
+  // still surfaces the exact rejection (including STATE_PERSIST_ERROR).
+  shadowProbe.catch(() => {});
+
+  return { result, receipt, shadowProbe };
 }
 
 /** Default verdict comparator — strict deep-equal on JSON-stringifiable verdicts. */

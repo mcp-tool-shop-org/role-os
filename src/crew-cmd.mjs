@@ -19,7 +19,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readFileSafe } from "./fs-utils.mjs";
 import { deriveProfile, renderDossierBlock } from "./dossier-block.mjs";
-import { buildRecord } from "./specialist/record.mjs";
+import { buildRecord, loadWorkspaceSnapshotAsync } from "./specialist/record.mjs";
 import { loadCurriculum, recipePreview } from "./specialist/training-programs.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -298,15 +298,16 @@ export async function crewCommand(args, cwd = process.cwd()) {
   const query = args.filter((a) => !a.startsWith("--")).join(" ").trim();
 
   if (!query) {
+    const snapshot = await loadWorkspaceSnapshotAsync(cwd);
     const names = Object.values(dossiers).map((d) => d.role);
-    const registryOnly = loadRegistryRoles(cwd).filter((r) => !dossiers[toId(r)]);
+    const registryOnly = snapshot.registryRoles.filter((r) => !dossiers[toId(r)]);
     console.log(`Crew report — ${names.length + registryOnly.length} members (${registryOnly.length} registry specialist${registryOnly.length === 1 ? "" : "s"})`);
     console.log("");
     for (const r of registryOnly.sort()) {
-      console.log(rosterRow(r, null, buildRecord(r, { cwd })));
+      console.log(rosterRow(r, null, buildRecord(r, { cwd, snapshot, roster: true })));
     }
     for (const d of Object.values(dossiers).sort((a, b) => a.role.localeCompare(b.role))) {
-      console.log(rosterRow(d.role, d, buildRecord(d.role, { cwd })));
+      console.log(rosterRow(d.role, d, buildRecord(d.role, { cwd, snapshot, roster: true })));
     }
     console.log("");
     console.log("roleos crew <role> — full sheet · grades labelled by basis (assessed | certified) · bands appear when measured");

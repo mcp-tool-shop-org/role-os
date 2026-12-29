@@ -1,6 +1,6 @@
 import { describe, it, before, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, rmSync, existsSync } from "node:fs";
+import { mkdirSync, rmSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import {
@@ -69,6 +69,22 @@ describe("outcome ledger", () => {
   it("returns empty array when no ledger exists", () => {
     const results = readOutcomes(TEST_DIR);
     assert.equal(results.length, 0);
+  });
+
+  it("deduplicates runId via cached index, handles escaped runIds, and invalidates on external edits", () => {
+    mkdirSync(TEST_DIR, { recursive: true });
+    assert.equal(recordOutcome(makeOutcome({ runId: "dup-1" }), TEST_DIR), true);
+    assert.equal(recordOutcome(makeOutcome({ runId: "dup-1" }), TEST_DIR), false);
+    assert.equal(recordOutcome(makeOutcome({ runId: 'esc-"quote"\\1' }), TEST_DIR), true);
+    assert.equal(recordOutcome(makeOutcome({ runId: 'esc-"quote"\\1' }), TEST_DIR), false);
+    assert.equal(readOutcomes(TEST_DIR).length, 2);
+
+    // Simulate external truncation/rewrite of the ledger file — cache must invalidate via (size, mtimeMs)
+    const ledgerPath = join(TEST_DIR, ".claude", "calibration", "outcome-ledger.jsonl");
+    writeFileSync(ledgerPath, JSON.stringify(makeOutcome({ runId: "external-only" })) + "\n", "utf-8");
+    assert.equal(recordOutcome(makeOutcome({ runId: "external-only" }), TEST_DIR), false);
+    assert.equal(recordOutcome(makeOutcome({ runId: "dup-1" }), TEST_DIR), true);
+    assert.equal(readOutcomes(TEST_DIR).length, 2);
   });
 });
 

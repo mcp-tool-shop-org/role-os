@@ -7,7 +7,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { execSync } from "node:child_process";
+import { exec, execSync } from "node:child_process";
 
 // ── Build system detection ──────────────────────────────────────────────────
 
@@ -152,6 +152,111 @@ export function enforceBuildGate(cwd, options = {}) {
     throw err;
   }
   return result;
+}
+
+/**
+ * Async build gate: runs independent lint, typecheck, and test commands concurrently via
+ * `Promise.all` (using non-blocking child processes), falling back to sequential execution
+ * for lock-sensitive toolchains such as Rust/Cargo (or when `options.sequential === true`).
+ *
+ * @param {string} cwd - Repository root directory
+ * @param {object} [options]
+ * @param {object} [options.buildSystem] - Override auto-detected build system
+ * @param {number} [options.timeout] - Per-command timeout in ms (default: 120000)
+ * @param {boolean} [options.sequential] - Force sequential execution (defaults true for rust)
+ * @returns {Promise<{ pass: boolean, vacuous: boolean, reason: string|null, lint: StepResult, typecheck: StepResult, test: StepResult, duration: number }>}
+ */
+export async function runBuildGateAsync(cwd, options = {}) {
+  const bs = options.buildSystem || detectBuildSystem(cwd);
+  const timeout = options.timeout || 120_000;
+  const sequential = options.sequential ?? (bs.type === "rust");
+  const start = Date.now();
+
+  let lint;
+  let typecheck;
+  let test;
+  if (sequential) {
+    lint = await runStepAsync(bs.lintCmd, cwd, timeout);
+    typecheck = await runStepAsync(bs.typecheckCmd, cwd, timeout);
+    test = await runStepAsync(bs.testCmd, cwd, timeout);
+  } else {
+    [lint, typecheck, test] = await Promise.all([
+      runStepAsync(bs.lintCmd, cwd, timeout),
+      runStepAsync(bs.typecheckCmd, cwd, timeout),
+      runStepAsync(bs.testCmd, cwd, timeout),
+    ]);
+  }
+
+  const vacuous = lint.status === "skip" && typecheck.status === "skip" && test.status === "skip";
+  const pass = !vacuous &&
+    lint.status !== "fail" && typecheck.status !== "fail" && test.status !== "fail";
+
+  return {
+    pass,
+    vacuous,
+    reason: vacuous
+      ? `No verification commands found (build system: ${bs.type}) — the gate could not verify anything. Add lint/typecheck/test commands or pass options.buildSystem.`
+      : null,
+    lint,
+    typecheck,
+    test,
+    duration: Date.now() - start,
+  };
+}
+
+/**
+ * Async version of `enforceBuildGate`: runs `runBuildGateAsync` and refuses to proceed on
+ * fail or vacuous skip.
+ *
+ * @param {string} cwd
+ * @param {object} [options] - forwarded to runBuildGateAsync
+ * @returns {Promise<ReturnType<typeof runBuildGate>>}
+ */
+export async function enforceBuildGateAsync(cwd, options = {}) {
+  if (!cwd) {
+    const err = new Error("Build gate blocked step completion: no cwd provided.");
+    err.exitCode = 1;
+    throw err;
+  }
+  const result = await runBuildGateAsync(cwd, options);
+  const status = formatBuildGateStatus(result);
+  if (!result.pass || result.vacuous) {
+    console.log(status);
+    const err = new Error(
+      `Build gate blocked step completion (${result.vacuous ? "vacuous — ran nothing" : "fail"}).\n${status}`
+    );
+    err.exitCode = 1;
+    throw err;
+  }
+  return result;
+}
+
+/**
+ * Run a single build step asynchronously via non-blocking `exec`.
+ * @param {string|null} cmd
+ * @param {string} cwd
+ * @param {number} timeout
+ * @returns {Promise<StepResult>}
+ */
+function runStepAsync(cmd, cwd, timeout) {
+  if (!cmd) return Promise.resolve({ status: "skip", output: "", duration: 0 });
+
+  const start = Date.now();
+  return new Promise((resolve) => {
+    exec(cmd, {
+      cwd,
+      timeout,
+      encoding: "utf8",
+      maxBuffer: 16 * 1024 * 1024,
+    }, (err, stdout, stderr) => {
+      if (err) {
+        const output = (stdout || "") + "\n" + (stderr || "");
+        resolve({ status: "fail", output: output.slice(0, 2000), duration: Date.now() - start });
+      } else {
+        resolve({ status: "pass", output: (stdout || "").slice(0, 2000), duration: Date.now() - start });
+      }
+    });
+  });
 }
 
 /**

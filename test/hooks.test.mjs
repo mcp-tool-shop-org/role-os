@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import {
   generateHooksConfig,
+  DEFAULT_PRE_TOOL_USE_MATCHER,
+  checkRoleEnvelope,
   getSessionState,
   saveSessionState,
   onSessionStart,
@@ -15,7 +17,9 @@ import {
   scaffoldHooks,
   loadToolContracts,
   conformanceAdvisory,
+  generatePreToolUseScript,
 } from "../src/hooks.mjs";
+import { TOOL_PROFILES } from "../src/tool-profiles.mjs";
 
 // Scratch dir lives in the OS tmpdir so an interrupted run never litters the repo root.
 const TEST_DIR = join(tmpdir(), `roleos-test-hooks-${process.pid}`);
@@ -48,6 +52,15 @@ describe("generateHooksConfig", () => {
       assert.ok(matchers[0].hooks[0].command, `${event} missing command`);
       assert.ok(matchers[0].hooks[0].command.includes(".claude/hooks/"), `${event} command path wrong`);
     }
+  });
+
+  it("narrows default PreToolUse matcher to write tools and supports opt-in allTools", () => {
+    const def = generateHooksConfig();
+    assert.equal(def.hooks.PreToolUse[0].matcher, DEFAULT_PRE_TOOL_USE_MATCHER);
+    assert.equal(def.hooks.PreToolUse[0].matcher, "Bash|Write|Edit|NotebookEdit");
+
+    const all = generateHooksConfig({ allTools: true });
+    assert.equal(all.hooks.PreToolUse[0].matcher, "");
   });
 });
 
@@ -178,6 +191,64 @@ describe("onPreToolUse", () => {
     const result = onPreToolUse({ cwd: TEST_DIR, tool_name: "Read" });
     assert.ok(!result.addContext || result.allow);
   });
+
+  it("enforces role envelope for read-only roles even when activePack is null", () => {
+    setup();
+    const readOnlyRoles = Object.entries(TOOL_PROFILES)
+      .filter(([, tools]) => tools.length === 3 && tools.every((t) => ["Read", "Glob", "Grep"].includes(t)))
+      .map(([role]) => role);
+    assert.ok(readOnlyRoles.length >= 15);
+
+    for (const role of readOnlyRoles) {
+      saveSessionState(TEST_DIR, { toolsUsed: [], activeRole: role, activePack: null });
+      for (const tool of ["Bash", "Write", "Edit", "NotebookEdit"]) {
+        const res = onPreToolUse({ cwd: TEST_DIR, tool_name: tool });
+        assert.ok(res.deny, `${role} must deny ${tool}`);
+        assert.match(res.deny.reason, new RegExp(role));
+        assert.match(res.deny.reason, new RegExp(tool));
+      }
+      const readRes = onPreToolUse({ cwd: TEST_DIR, tool_name: "Read" });
+      assert.equal(readRes.deny, undefined);
+    }
+  });
+
+  it("allows Backend Engineer write tools and denies unlisted tools like NotebookEdit", () => {
+    setup();
+    saveSessionState(TEST_DIR, { toolsUsed: [], activeRole: "Backend Engineer", activePack: null });
+    for (const tool of ["Read", "Glob", "Grep", "Bash", "Write", "Edit"]) {
+      assert.equal(onPreToolUse({ cwd: TEST_DIR, tool_name: tool }).deny, undefined);
+    }
+    const nb = onPreToolUse({ cwd: TEST_DIR, tool_name: "NotebookEdit" });
+    assert.ok(nb.deny);
+    assert.match(nb.deny.reason, /Backend Engineer/);
+    assert.match(nb.deny.reason, /NotebookEdit/);
+  });
+
+  it("fails closed to Read/Glob/Grep for unknown activeRole and skips filtering when null", () => {
+    assert.equal(checkRoleEnvelope(null, "Bash").allowed, true);
+    assert.equal(checkRoleEnvelope("toString", "Bash").allowed, false);
+    assert.deepEqual(checkRoleEnvelope("Unknown Role", "Bash").allowedTools, ["Read", "Glob", "Grep"]);
+
+    setup();
+    saveSessionState(TEST_DIR, { toolsUsed: [], activeRole: "Unknown Role", activePack: null });
+    assert.ok(onPreToolUse({ cwd: TEST_DIR, tool_name: "Bash" }).deny);
+    assert.equal(onPreToolUse({ cwd: TEST_DIR, tool_name: "Grep" }).deny, undefined);
+  });
+
+  it("denies disallowed tools BEFORE running advisory conformance checks", () => {
+    setup();
+    saveSessionState(TEST_DIR, { toolsUsed: [], activeRole: "Component Auditor", activePack: null });
+    const catalog = {
+      Bash: {
+        contract: "command required",
+        params: [{ name: "command", type: "string", required: true }],
+        constraints: [],
+      },
+    };
+    const r = onPreToolUse({ cwd: TEST_DIR, tool_name: "Bash", tool_input: {} }, { toolContracts: catalog });
+    assert.ok(r.deny, "role envelope must deny before advisory conformance");
+    assert.equal(r.addContext, undefined);
+  });
 });
 
 // ── PreToolUse — Tool-Call Conformance floor (wedge #1 live seam) ───────────────
@@ -253,6 +324,41 @@ describe("loadToolContracts + conformanceAdvisory", () => {
     mkdirSync(join(TEST_DIR, ".claude", "role-os"), { recursive: true });
     writeFileSync(join(TEST_DIR, ".claude", "role-os", "tool-contracts.json"), JSON.stringify({ t: { contract: "c", params: [], constraints: [] } }));
     assert.ok(loadToolContracts(TEST_DIR).t);
+  });
+
+  it("loadToolContracts caches unchanged files and reloads immediately on change", () => {
+    setup();
+    const catDir = join(TEST_DIR, ".claude", "role-os");
+    const catPath = join(catDir, "tool-contracts.json");
+    mkdirSync(catDir, { recursive: true });
+    writeFileSync(catPath, JSON.stringify({ t1: { contract: "c1", params: [], constraints: [] } }));
+    const first = loadToolContracts(TEST_DIR);
+    const second = loadToolContracts(TEST_DIR);
+    assert.equal(first, second, "unchanged file must return cached object");
+    assert.ok(first.t1);
+
+    writeFileSync(catPath, JSON.stringify({ t1: { contract: "c1", params: [], constraints: [] }, t2: { contract: "c2", params: [], constraints: [] } }));
+    const third = loadToolContracts(TEST_DIR);
+    assert.notEqual(third, first, "changed file must reload immediately");
+    assert.ok(third.t2);
+
+    rmSync(catPath);
+    assert.deepEqual(loadToolContracts(TEST_DIR), {});
+  });
+
+  it("getSessionState caches unchanged files and isolates caller mutations", () => {
+    setup();
+    saveSessionState(TEST_DIR, { activeRole: "Judge", toolsUsed: ["Read"] });
+    const a = getSessionState(TEST_DIR);
+    a.toolsUsed.push("MutatedInMemory");
+    const b = getSessionState(TEST_DIR);
+    assert.deepEqual(b.toolsUsed, ["Read"], "mutating returned state must not corrupt cache");
+  });
+
+  it("generatePreToolUseScript supports optional contractTools early-skip list", () => {
+    const script = generatePreToolUseScript({ contractTools: ["Bash", "Edit"] });
+    assert.ok(script.includes('["Bash","Edit"]'));
+    assert.ok(script.includes("CONTRACT_TOOLS.has(toolName)"));
   });
 
   it("conformanceAdvisory is fail-safe and returns null off-catalog", () => {

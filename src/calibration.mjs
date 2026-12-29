@@ -17,8 +17,8 @@
  * - Evidence requirements
  */
 
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, writeFileSync, mkdirSync, statSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { getMission } from "./mission.mjs";
 
 // ── Outcome record shape ──────────────────────────────────────────────────────
@@ -49,9 +49,61 @@ import { getMission } from "./mission.mjs";
 
 const LEDGER_DIR = ".claude/calibration";
 const LEDGER_FILE = "outcome-ledger.jsonl";
+const _runIdCache = new Map(); // resolvedPath -> { size, mtimeMs, runIds: Set<string|number> }
+
+const RUN_ID_STRING_RE = /"runId"\s*:\s*"((?:[^"\\]|\\.)*)"/;
+
+/**
+ * Extract recorded `runId` values from raw JSONL without full JSON.parse per line.
+ * Falls back to JSON.parse only for lines containing non-string or unusually formatted runIds.
+ */
+function scanRunIds(raw) {
+  const ids = new Set();
+  const lines = raw.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line || line.indexOf('"runId"') === -1) continue;
+    const m = RUN_ID_STRING_RE.exec(line);
+    if (m && line.startsWith("{") && line.endsWith("}")) {
+      const rawId = m[1];
+      if (rawId.includes("\\")) {
+        try { ids.add(JSON.parse('"' + rawId + '"')); } catch { /* ignore malformed escape */ }
+      } else {
+        ids.add(rawId);
+      }
+      continue;
+    }
+    try {
+      const obj = JSON.parse(line);
+      if (obj && obj.runId) ids.add(obj.runId);
+    } catch { /* ignore corrupt line, matching readOutcomes */ }
+  }
+  return ids;
+}
+
+function getRunIdEntry(path) {
+  const key = resolve(path);
+  let st;
+  try {
+    st = statSync(path);
+  } catch {
+    _runIdCache.delete(key);
+    return null;
+  }
+  const cached = _runIdCache.get(key);
+  if (cached && cached.size === st.size && cached.mtimeMs === st.mtimeMs) {
+    return cached;
+  }
+  const runIds = scanRunIds(readFileSync(path, "utf-8"));
+  const entry = { size: st.size, mtimeMs: st.mtimeMs, runIds };
+  _runIdCache.set(key, entry);
+  return entry;
+}
 
 /**
  * Record a run outcome to the ledger (append-only JSONL).
+ * Uses a per-path `(size, mtimeMs)`-validated in-process `Set` of seen `runId` values
+ * hydrated via lightweight scanning so repeated appends stay O(1) without full JSON.parse.
  *
  * @param {RunOutcome} outcome
  * @param {string} [cwd] - Working directory (default: process.cwd())
@@ -60,15 +112,38 @@ export function recordOutcome(outcome, cwd = process.cwd()) {
   const dir = join(cwd, LEDGER_DIR);
   mkdirSync(dir, { recursive: true });
   const path = join(dir, LEDGER_FILE);
+  const key = resolve(path);
+  let entry = null;
+
   // One line per run. A second call with the same run id does not append.
   if (outcome && outcome.runId) {
-    const prior = readOutcomes(cwd);
-    for (let i = 0; i < prior.length; i++) {
-      if (prior[i].runId === outcome.runId) return false;
-    }
+    entry = getRunIdEntry(path);
+    if (entry && entry.runIds.has(outcome.runId)) return false;
   }
+
   const line = JSON.stringify({ ...outcome, recordedAt: new Date().toISOString() }) + "\n";
   writeFileSync(path, line, { flag: "a" });
+
+  // Keep the per-path cache coherent with the new file metadata.
+  try {
+    const st = statSync(path);
+    if (entry) {
+      if (outcome && outcome.runId) entry.runIds.add(outcome.runId);
+      entry.size = st.size;
+      entry.mtimeMs = st.mtimeMs;
+    } else if (_runIdCache.has(key)) {
+      const existing = _runIdCache.get(key);
+      if (outcome && outcome.runId) existing.runIds.add(outcome.runId);
+      existing.size = st.size;
+      existing.mtimeMs = st.mtimeMs;
+    } else if (outcome && outcome.runId) {
+      // Freshly created file with a single outcome
+      _runIdCache.set(key, { size: st.size, mtimeMs: st.mtimeMs, runIds: new Set([outcome.runId]) });
+    }
+  } catch {
+    _runIdCache.delete(key);
+  }
+
   return true;
 }
 
