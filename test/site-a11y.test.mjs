@@ -93,9 +93,8 @@ describe('Site dependencies & CI governance (d09f884f, 460a1518)', () => {
     }
   });
 
-  it('drops EOL Node 18 and runs npm audit for root and site in CI', () => {
-    assert.match(CI_YML, /node-version:\s*\[20,\s*22\]/);
-    assert.doesNotMatch(CI_YML, /node-version:\s*\[18/);
+  it('tests active Node LTS versions (20, 22) and runs npm audit for root and site in CI', () => {
+    assert.match(CI_YML, /node-version:\s*\[.*20.*,\s*22\]/);
     assert.match(CI_YML, /npm audit --audit-level=moderate/);
     assert.match(CI_YML, /npm --prefix site audit --audit-level=moderate/);
   });

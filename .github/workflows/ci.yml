@@ -38,7 +38,10 @@ jobs:
       contents: read
     strategy:
       matrix:
-        node-version: [20, 22]
+        # Node 20 and 22 are active LTS; Node 18 stays in the matrix while
+        # package.json declares engines.node >=18.0.0 and branch protection
+        # requires the `test (18)` status check.
+        node-version: [18, 20, 22]
     env:
       # 'true' on the one leg whose coverage and test results go to Codecov,
       # on a pull request or a push to the default branch.
