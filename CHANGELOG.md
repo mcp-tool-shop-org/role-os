@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## [2.12.4] - 2026-12-29
+
+### Security & Reliability
+- Hardened `PreToolUse` hooks, session-state persistence, run-ID path containment, and specialist client URL/SSRF validation while deduplicating capability gate, parsers, and atomic write helpers ([#43](https://github.com/mcp-tool-shop-org/role-os/pull/43)).
+- Added ESLint v9 lint gate, `tsc --noEmit`, PR `site/` build checks, grouped Dependabot rules, and lifted patch coverage (`95.17%` patch / `93.56%` project across 1,805 tests) ([#43](https://github.com/mcp-tool-shop-org/role-os/pull/43)).
+
+### Performance & Accessibility
+- Switched `roleos` CLI subcommands to lazy imports to cut startup overhead and trimmed dead/unreachable exports ([#43](https://github.com/mcp-tool-shop-org/role-os/pull/43)).
+- Fixed focus obscurity/restoration in the Review UI and radar-chart clipping/focus order in Crew Dossier ([#43](https://github.com/mcp-tool-shop-org/role-os/pull/43)).
+
 ## [2.12.3] - 2026-12-29
 
 ### Security
