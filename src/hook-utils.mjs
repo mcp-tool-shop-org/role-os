@@ -17,6 +17,7 @@ import {
   openSync,
   readFileSync,
   renameSync,
+  rmdirSync,
   statSync,
   unlinkSync,
   writeFileSync,
@@ -48,28 +49,25 @@ export function defaultSessionState() {
 }
 
 /**
- * Atomically write UTF-8 content via unique temp file + rename (with Windows fallback).
+ * Atomically write UTF-8 content via unique temp file + rename.
  * @param {string} filePath
  * @param {string} content
  */
 export function atomicWriteFileSync(filePath, content) {
   mkdirSync(dirname(filePath), { recursive: true });
   const tmp = `${filePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`;
-  writeFileSync(tmp, content, "utf-8");
+  const fd = openSync(tmp, "wx", 0o600);
   try {
-    renameSync(tmp, filePath);
-  } catch {
     try {
-      if (existsSync(filePath)) unlinkSync(filePath);
-      renameSync(tmp, filePath);
-    } catch (err2) {
-      try {
-        unlinkSync(tmp);
-      } catch (cleanupErr) {
-        void cleanupErr;
-      }
-      throw err2;
+      writeFileSync(fd, content, "utf-8");
+    } finally {
+      closeSync(fd);
     }
+    renameSync(tmp, filePath);
+  } catch (err) {
+    // Never unlink the last good state if replacement fails.
+    try { unlinkSync(tmp); } catch { /* no temporary file left */ }
+    throw err;
   }
 }
 
@@ -460,9 +458,76 @@ export function readVerifiedSessionState(cwd) {
  * @param {object} state
  * @returns {object} Signed state written to disk
  */
-export function writeVerifiedSessionState(cwd, state) {
+function commitState(cwd, state) {
   const target = resolve(cwd, SESSION_STATE_FILE);
   const signed = signSessionState(cwd, state);
   atomicWriteFileSync(target, JSON.stringify(signed, null, 2) + "\n");
   return signed;
+}
+
+// The critical section contains only a verified read, a synchronous change and
+// a rename. Never steal a lock from a slow writer or publish an old snapshot.
+function withSessionLock(cwd, work) {
+  const lock = resolve(cwd, SESSION_STATE_FILE + ".lock");
+  mkdirSync(dirname(lock), { recursive: true });
+  const wait = new Int32Array(new SharedArrayBuffer(4));
+  for (let tries = 0; ; tries++) {
+    try {
+      mkdirSync(lock);
+      break;
+    } catch (err) {
+      if (err.code !== "EEXIST") throw err;
+      if (tries >= 100) throw new Error("Session state busy. Check for a stale session-state.json.lock directory.");
+      Atomics.wait(wait, 0, 0, 10);
+    }
+  }
+  try {
+    return work();
+  } finally {
+    rmdirSync(lock);
+  }
+}
+
+export function writeVerifiedSessionState(cwd, state) {
+  return withSessionLock(cwd, () => commitState(cwd, state));
+}
+
+export function updateSessionState(cwd, change, recover = false) {
+  return withSessionLock(cwd, () => {
+    const current = readVerifiedSessionState(cwd);
+    if (current.corrupt && !recover) {
+      warnOnce(cwd, "session-state-unreadable", "Refusing to replace unreadable session-state.json (" + current.reason + ").");
+      return null;
+    }
+    const next = change(current.state || defaultSessionState());
+    if (next) commitState(cwd, next);
+    return next;
+  });
+}
+
+export function startSession(cwd, sessionId) {
+  return updateSessionState(cwd, previous => ({
+    ...defaultSessionState(),
+    sessionId: sessionId || "session-" + Date.now(),
+    startedAt: new Date().toISOString(),
+    activeRole: process.env.ROLEOS_ACTIVE_ROLE?.trim() || previous.activeRole || null,
+    activePack: process.env.ROLEOS_ACTIVE_PACK?.trim() || previous.activePack || null,
+    runId: previous.runId || null,
+  }));
+}
+
+export function recordPrompt(cwd, substantial) {
+  return updateSessionState(cwd, state => {
+    state.promptCount++;
+    if (substantial) state.substantivePrompts++;
+    return state;
+  });
+}
+
+export function recordTool(cwd, sessionId, name) {
+  return updateSessionState(cwd, state => {
+    if (state.sessionId !== sessionId || state.toolsUsed.includes(name)) return null;
+    state.toolsUsed.push(name);
+    return state;
+  });
 }
