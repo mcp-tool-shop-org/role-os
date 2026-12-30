@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## [2.12.6] - 2026-12-29
+
+### Security
+- **Left-to-right symlink resolution, state-key `Read` protection & linear Bash tokenizer ([#51](https://github.com/mcp-tool-shop-org/role-os/pull/51)):** Replaced lexical pre-collapse in `resolveCanonicalPath` with an iterative left-to-right POSIX segment walker expanding symlinks before `..`, extended `PreToolUse` default matchers and `checkStateKeyAccess` to guard out-of-repo HMAC state-key files across `Read`/`Glob`/`Grep`/`Write`/`Edit`/`NotebookEdit`/`Bash`, and replaced raw quote/regex checks in `capability-gate.mjs` with a single-pass linear POSIX shell tokenizer and iterative two-pointer glob matcher (`1,810` tests passing).
+
 ## [2.12.5] - 2026-12-29
 
 ### Security
