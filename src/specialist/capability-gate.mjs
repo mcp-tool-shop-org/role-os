@@ -25,7 +25,7 @@
  *      Unexpected runtime errors while enabled ALSO fail closed.
  */
 
-import { existsSync, lstatSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, opendirSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, posix, resolve } from "node:path";
 
@@ -173,7 +173,26 @@ const INLINE_INTERPRETERS = new Set([
   "mksh",
 ]);
 
+const SHELL_COMMAND_INTRODUCERS = new Set([
+  "if", "then", "elif", "else", "while", "until", "do", "!", "{",
+]);
+
+const PREFIX_OPERANDS = new Map([
+  ["nice", ["-n", "--adjustment"]],
+  ["time", ["-f", "--format", "-o", "--output"]],
+  ["stdbuf", ["-i", "-o", "-e", "--input", "--output", "--error"]],
+  ["ionice", ["-c", "-n", "--class", "--classdata"]],
+  ["exec", ["-a"]],
+  ["doas", ["-u", "-C"]],
+]);
+
 const COMMAND_PREFIX_WRAPPERS = new Set([
+  ...PREFIX_OPERANDS.keys(),
+  "setsid",
+  "noglob",
+  "coproc",
+  "chronic",
+  "unbuffer",
   "env",
   "command",
   "builtin",
@@ -2772,6 +2791,10 @@ export function parseShellCommands(command, initialVars = null, initialTainted =
       wordTokens.push(tok);
     }
 
+    // Reserved words only introduce commands in an unquoted command position.
+    let first = 0;
+    while (first < wordTokens.length && SHELL_COMMAND_INTRODUCERS.has(wordTokens[first].raw)) first++;
+    if (first) wordTokens.splice(0, first);
     /** @type {Array<{ name: string, value: string, append: boolean, tainted: boolean, substitutions: string[] }>} */
     const assignments = [];
     let cmdIdx = 0;
@@ -2851,11 +2874,12 @@ function commandBasename(raw) {
  * `timeout <dur>`) and inline env assignments to find the effective executable.
  *
  * @param {Token[]} commandTokens
- * @returns {{ bin: string, binToken: Token | null, args: Token[], hadWrapper: boolean }}
+ * @returns {{ bin: string, binToken: Token | null, args: Token[], hadWrapper: boolean, splitTokens?: Token[] }}
  */
 function unwrapCommandTokens(commandTokens) {
   let idx = 0;
   let hadWrapper = false;
+  let splits = 0;
   while (idx < commandTokens.length) {
     const tok = commandTokens[idx];
     const base = commandBasename(tok.value);
@@ -2869,13 +2893,30 @@ function unwrapCommandTokens(commandTokens) {
           idx++;
           break;
         }
+        if (base === "env" && (w.startsWith("-S") || w === "--split-string" || w.startsWith("--split-string="))) {
+          const separate = w === "-S" || w === "--split-string";
+          const operand = commandTokens[idx + Number(separate)];
+          const text = separate ? operand?.value : w.slice(w.startsWith("-S") ? 2 : "--split-string=".length);
+          // GNU env has its own expansion language. Only accept a static
+          // split string, and never execute it to recover its arguments.
+          if (!text || ++splits > MAX_SHELL_DEPTH || operand.hasCommandSubst ||
+              operand.hasIndirectVar || /[$\\#\x60]/.test(text)) {
+            throw new Error("Cannot verify dynamic env split string");
+          }
+          const split = tokenizeShell(text);
+          if (split.some(t => t.isOperator)) throw new Error("Unsupported env split syntax");
+          commandTokens = [...split, ...commandTokens.slice(idx + (separate ? 2 : 1))];
+          idx = 0;
+          continue;
+        }
         if (base === "env" && parseAssignment(commandTokens[idx])) {
           idx++;
           continue;
         }
         if (w.startsWith("-")) {
           // Flags that consume a separate argument (common ones)
-          if ((base === "env" && (w === "-u" || w === "-C" || w === "-S")) ||
+          if (PREFIX_OPERANDS.get(base)?.includes(w) ||
+              (base === "env" && (w === "-u" || w === "-C" || w === "--unset" || w === "--chdir")) ||
               (base === "sudo" && (w === "-u" || w === "-g" || w === "-C" || w === "-D")) ||
               (base === "timeout" && (w === "-k" || w === "-s"))) {
             idx += 2;
@@ -2902,6 +2943,7 @@ function unwrapCommandTokens(commandTokens) {
     bin: commandBasename(commandTokens[idx].value),
     binToken: commandTokens[idx],
     args: commandTokens.slice(idx + 1),
+    splitTokens: splits ? commandTokens : undefined,
     hadWrapper,
   };
 }
@@ -3024,7 +3066,7 @@ function getShellWrapperScripts(bin, args) {
       const val = args[i].value;
       const low = val.toLowerCase();
       if (val === "--") break;
-      if (val === "-o" || val === "+o") {
+      if (/^[+-][oO]$/.test(val) || low === "--rcfile" || low === "--init-file") {
         i++;
         continue;
       }
@@ -3085,7 +3127,7 @@ function isStdinFedShell(seg, bin, args) {
       sawVersionOrHelp = true;
       continue;
     }
-    if (val === "-o" || val === "+o" || low === "--rcfile" || low === "--init-file") {
+    if (/^[+-][oO]$/.test(val) || low === "--rcfile" || low === "--init-file") {
       i++;
       continue;
     }
@@ -3479,17 +3521,81 @@ function parseFindArgs(args) {
   return { followSymlinks, roots, hasDelete, outputFiles, execClauses };
 }
 
+function archiveRoots(args, cmdBase) {
+  const roots = [];
+  let base = cmdBase;
+  let flags = true;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i].value;
+    if (flags && arg === "--") {
+      flags = false;
+      continue;
+    }
+    if (flags && (arg.startsWith("-C") || arg === "--directory" || arg.startsWith("--directory="))) {
+      const dir = arg === "-C" || arg === "--directory" ? args[++i]?.value :
+        arg.slice(arg.startsWith("-C") ? 2 : "--directory=".length);
+      if (!dir) throw new Error("Missing archive directory");
+      const resolved = resolveCanonicalPath(dir, base);
+      if (!resolved.path || resolved.loop) throw new Error("Unresolved archive directory");
+      base = resolved.path;
+    } else if (flags && (arg === "--file" || /^-?[ctxruvz]+f$/.test(arg) || arg === "-f")) {
+      i++;
+    } else if (!flags || !arg.startsWith("-")) {
+      roots.push({ ...args[i], searchBase: base });
+    }
+  }
+  return roots;
+}
+
+// Inspect directory metadata only for searches that follow symlinks.
+// Limit the work per request and fail closed on an incomplete traversal.
+function checkFollowedLinks(path, cwd, budget) {
+  const pending = [path];
+  while (pending.length) {
+    const current = pending.pop();
+    if (budget.seen.has(current)) continue;
+    budget.seen.add(current);
+    let dir;
+    try {
+      dir = opendirSync(current);
+    } catch (err) {
+      if (err.code === "ENOTDIR" || err.code === "ENOENT") continue;
+      throw err;
+    }
+    try {
+      for (let entry; (entry = dir.readSync());) {
+        if (--budget.remaining < 0) return "state-key (recursive search limit)";
+        const child = join(current, entry.name);
+        if (entry.isDirectory()) {
+          pending.push(child);
+        } else if (entry.isSymbolicLink()) {
+          const hit = matchProtectedStateKeyPath(child, cwd, current, null, { matchAncestors: true });
+          if (hit) return hit;
+          const target = realpathSync(child);
+          if (lstatSync(target).isDirectory()) pending.push(target);
+        }
+      }
+    } finally {
+      dir.closeSync();
+    }
+  }
+  return null;
+}
+
 function extractRecursiveSearchPaths(bin, args, cmdBase) {
   if (!RECURSIVE_SEARCH_COMMANDS.has(bin)) return [];
   if (!ALWAYS_RECURSIVE_SEARCH_COMMANDS.has(bin)) {
-    const hasRecFlag = args.some((a) => {
+    const hasRecFlag = args.some((a, i) => {
       const v = a.value;
-      if (v === "--recursive" || v === "--archive") return true;
+      if (v === "--recursive" || v === "--archive" || v === "--dereference-recursive") return true;
+      if (v === "--directories=recurse" || /^-[^-]*drecurse$/.test(v) ||
+          ((/^-[^-]*d$/.test(v) || v === "--directories") && args[i + 1]?.value === "recurse")) return true;
       return v.startsWith("-") && !v.startsWith("--") && (v.includes("r") || v.includes("R") || (bin === "cp" && v.includes("a")));
     });
     if (!hasRecFlag) return [];
   }
 
+  if (bin === "tar") return archiveRoots(args, cmdBase);
   if (bin === "find") {
     const info = parseFindArgs(args);
     return info.roots.length > 0 ? info.roots : [makeSyntheticToken(cmdBase)];
@@ -3498,7 +3604,7 @@ function extractRecursiveSearchPaths(bin, args, cmdBase) {
   if (bin === "grep" || bin === "egrep" || bin === "fgrep" || bin === "rg" || bin === "ag" || bin === "ack") {
     const VALUE_FLAGS = new Set([
       "-e", "-f", "-m", "-A", "-B", "-C", "-g", "-t", "-T", "-M", "-j", "-d", "-D",
-      "--regexp", "--file", "--glob", "--iglob", "--type", "--type-not", "--max-count",
+      "--directories", "--regexp", "--file", "--glob", "--iglob", "--type", "--type-not", "--max-count",
       "--exclude", "--exclude-dir", "--include", "--context", "--after-context", "--before-context",
     ]);
     let sawExplicitPattern = false;
@@ -3515,7 +3621,7 @@ function extractRecursiveSearchPaths(bin, args, cmdBase) {
         if (v === "-e" || v === "-f" || v === "--regexp" || v === "--file" || v.startsWith("--regexp=") || v.startsWith("--file=")) {
           sawExplicitPattern = true;
         }
-        if (VALUE_FLAGS.has(v)) i++;
+        if (VALUE_FLAGS.has(v) || /^-[^-]*d$/.test(v)) i++;
         continue;
       }
       positionals.push(args[i]);
@@ -3561,6 +3667,7 @@ function extractBashStateKeyTarget(cwd, command, depth = 0, initVars = null, ini
   if (typeof command !== "string" || !command || depth > MAX_SHELL_DEPTH) return null;
 
   const rootCwd = cwd ? resolveCanonicalPath(cwd, process.cwd()).path || resolve(cwd) : process.cwd();
+  const budget = { remaining: 50000, seen: new Set() };
   let segmentCwd = rootCwd;
   /** @type {string[]} */
   const cwdStack = [];
@@ -3580,7 +3687,7 @@ function extractBashStateKeyTarget(cwd, command, depth = 0, initVars = null, ini
     }
 
     // Track `cd` / `pushd`
-    const { bin, args } = unwrapCommandTokens(seg.commandTokens);
+    const { bin, args, splitTokens } = unwrapCommandTokens(seg.commandTokens);
     if (bin === "cd" || bin === "pushd") {
       const dirArg = args.find((a) => !a.value.startsWith("-") && a.value !== "--");
       if (dirArg && dirArg.value !== "-") {
@@ -3644,9 +3751,26 @@ function extractBashStateKeyTarget(cwd, command, depth = 0, initVars = null, ini
 
     // Recursive search/archive commands (`grep -r`, `rg`, `find`, `cp -r`, etc.) must not
     // search any ancestor directory of a protected state-key directory.
+    if (bin === "dd") {
+      for (const arg of args) {
+        if (!arg.value.startsWith("if=") && !arg.value.startsWith("of=")) continue;
+        const hit = matchProtectedStateKeyPath(arg.value.slice(3), rootCwd, cmdBase);
+        if (hit) return hit;
+      }
+    }
+
+    const followsLinks = ["grep", "egrep", "fgrep"].includes(bin) &&
+      args.some(a => a.value === "--dereference-recursive" || /^-[^-]*R/.test(a.value));
     for (const pathTok of extractRecursiveSearchPaths(bin, args, cmdBase)) {
-      const ancHit = matchProtectedStateKeyPath(pathTok.value, rootCwd, cmdBase, pathTok, { matchAncestors: true });
+      const base = pathTok.searchBase || cmdBase;
+      const ancHit = matchProtectedStateKeyPath(pathTok.value, rootCwd, base, pathTok, { matchAncestors: true });
       if (ancHit) return ancHit;
+      if (followsLinks) {
+        const root = resolveCanonicalPath(pathTok.value, base);
+        if (!root.path || root.loop || pathTok.hasUnquotedGlob) return "state-key (unresolved recursive search)";
+        const linked = checkFollowedLinks(root.path, rootCwd, budget);
+        if (linked) return linked;
+      }
     }
 
     // Inspect `find` output files and `-exec*` inner commands for state-key access.
@@ -3679,7 +3803,7 @@ function extractBashStateKeyTarget(cwd, command, depth = 0, initVars = null, ini
 
     const inlineScript = isInlineScriptCall(bin, args);
 
-    for (const tok of seg.tokens) {
+    for (const tok of splitTokens ? [...seg.tokens, ...splitTokens] : seg.tokens) {
       if (tok.isOperator) continue;
       const directHit = matchProtectedStateKeyPath(tok.value, rootCwd, cmdBase, tok);
       if (directHit) return directHit;
@@ -3819,7 +3943,7 @@ function extractBashControlTarget(cwd, command, { onlyManifest = false } = {}, d
       prevDepth--;
     }
 
-    const { bin, binToken, args } = unwrapCommandTokens(seg.commandTokens);
+    const { bin, binToken, args, splitTokens } = unwrapCommandTokens(seg.commandTokens);
 
     // Inspect command substitutions (`$(...)`, backticks, `<(...)`, `>(...)`) recursively FIRST
     for (const tok of seg.tokens) {
@@ -4052,7 +4176,7 @@ function extractBashControlTarget(cwd, command, { onlyManifest = false } = {}, d
       const hit = inspectToken(rtok);
       if (hit) return hit;
     }
-    for (const tok of seg.tokens) {
+    for (const tok of splitTokens ? [...seg.tokens, ...splitTokens] : seg.tokens) {
       const hit = inspectToken(tok);
       if (hit) return hit;
     }
@@ -4314,6 +4438,18 @@ function checkCommandTokensGatedActions(commandTokens, seg, segments, segIdx, ma
   if (hadWrapper && !bin) return;
 
   const argVals = args.map((a) => a.value);
+  // Distinguish a computed command from data passed to a fixed command.
+  // In particular, the contents of a commit message are not a git verb.
+  const fixedVerb = args[0] && !args[0].value.startsWith("-") &&
+    !args[0].hasCommandSubst && !args[0].hasIndirectVar && !args[0].hasUnquotedGlob;
+  const fixedAction = fixedVerb && (bin !== "gh" ||
+    (args[1] && !args[1].value.startsWith("-") && !args[1].hasCommandSubst && !args[1].hasIndirectVar));
+  // A computed action cannot be authorized by looking for a verb in
+  // substitution source. Reuse the opaque-command grant requirements.
+  if (!fixedAction && (GATED_BINARY_NAMES.has(bin) || bin === "npx") &&
+      args.some(a => a.hasCommandSubst || a.hasIndirectVar)) {
+    addOpaqueGatedBinaryActions(bin, matched);
+  }
   const dynamicCmd = Boolean(binToken && (binToken.hasCommandSubst || binToken.hasIndirectVar));
   const subHintText = binToken
     ? binToken.substitutions.join(" ") + " " + (binToken.usedVars.map((n) => initVars?.get(n) || "").join(" "))
@@ -4322,11 +4458,6 @@ function checkCommandTokensGatedActions(commandTokens, seg, segments, segIdx, ma
   // Exact dequoted/expanded executable + subcommand matching
   if (bin === "npm" || bin === "pnpm" || bin === "yarn") {
     if (argVals.includes("publish")) matched.add("npm:publish");
-    for (const a of args) {
-      if ((a.hasCommandSubst || a.hasIndirectVar) && (a.hasIndirectVar || a.substitutions.some((s) => s.toLowerCase().includes("publish")))) {
-        matched.add("npm:publish");
-      }
-    }
   }
   if (bin === "twine" && argVals.includes("upload")) matched.add("pypi:publish");
   if (bin === "uv" && argVals.includes("publish")) matched.add("pypi:publish");
@@ -4337,11 +4468,6 @@ function checkCommandTokensGatedActions(commandTokens, seg, segments, segIdx, ma
   }
   if (bin === "git") {
     if (argVals.includes("push")) matched.add("git:push");
-    for (const a of args) {
-      if ((a.hasCommandSubst || a.hasIndirectVar) && (a.hasIndirectVar || a.substitutions.some((s) => s.toLowerCase().includes("push")))) {
-        matched.add("git:push");
-      }
-    }
   }
   if (bin === "gh-pages" || (bin === "npx" && argVals.includes("gh-pages"))) {
     matched.add("pages:deploy");
