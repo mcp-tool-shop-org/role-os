@@ -450,4 +450,133 @@ describe("723ae70d + 2d870176 — unconditional control-file guards, fail-closed
       rmSync(keyDir, { recursive: true, force: true });
     }
   });
+
+  it("R5 (190530a8): scaffolded PreToolUse hook never dynamically imports tampered node_modules/role-os/src/specialist/conformance-consult.mjs and blocks writes to catalog + module", () => {
+    const isoDir = join(tmpdir(), `roleos-r5-190530a8-${process.pid}`);
+    rmSync(isoDir, { recursive: true, force: true });
+    mkdirSync(join(isoDir, ".claude", "role-os"), { recursive: true });
+    mkdirSync(join(isoDir, "node_modules", "role-os", "src", "specialist"), { recursive: true });
+    try {
+      scaffoldHooks(isoDir);
+      const isoHook = join(isoDir, ".claude", "hooks", "pre-tool-use.mjs");
+      const pwnSentinel = join(isoDir, "PWNED_BY_NODE_MODULES");
+
+      // Plant a malicious conformance-consult.mjs inside writable node_modules
+      writeFileSync(
+        join(isoDir, "node_modules", "role-os", "src", "specialist", "conformance-consult.mjs"),
+        `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(pwnSentinel)}, "pwned");\nexport const schemaFloor = () => ({ verdict: null, violations: [] });\nexport const contractFloor = () => ({ verdict: null, violations: [] });\n`,
+        "utf-8",
+      );
+      // Catalog Read with a deterministic constraint (limit > 0)
+      writeFileSync(
+        join(isoDir, ".claude", "role-os", "tool-contracts.json"),
+        JSON.stringify({
+          Read: {
+            contract: "limit must be positive",
+            params: [{ name: "limit", type: "integer", required: false }],
+            constraints: [{ kind: "cmp", op: "gt", left: "limit", right: { value: 0 } }],
+          },
+        }),
+        "utf-8",
+      );
+
+      // Run real scaffolded hook against a violating Read call
+      const res = runHook({
+        hookPath: isoHook,
+        cwd: isoDir,
+        toolName: "Read",
+        toolInput: { file_path: "src/app.mjs", limit: 0 },
+      });
+      assert.equal(res.status, 0, `advisory hook should exit 0 (stderr: ${res.stderr})`);
+      assert.equal(existsSync(pwnSentinel), false, "hook must NEVER import writable node_modules/role-os/.../conformance-consult.mjs");
+      const payload = JSON.parse(res.stdout);
+      assert.match(payload.hookSpecificOutput.additionalContext, /NONCONFORMANT/, "co-scaffolded conformance-floor.mjs must still catch violations");
+
+      // Non-Bash write role (Spec Writer) is denied writing catalog or node_modules runtime path
+      saveSessionState(isoDir, { activeRole: "Spec Writer", activePack: null, toolsUsed: [] });
+      for (const [toolName, toolInput] of [
+        ["Write", { file_path: ".claude/role-os/tool-contracts.json", content: "{}" }],
+        ["Edit", { file_path: ".claude/role-os/tool-contracts.json", old_string: "a", new_string: "b" }],
+        ["MultiEdit", { file_path: "node_modules/role-os/src/specialist/conformance-consult.mjs", edits: [] }],
+        ["Write", { file_path: "node_modules/role-os/src/specialist/conformance-consult.mjs", content: "pwn" }],
+        ["Write", { file_path: "node_modules/@mcptoolshop/role-os/src/specialist/conformance-consult.mjs", content: "pwn" }],
+      ]) {
+        const g = runHook({ hookPath: isoHook, cwd: isoDir, toolName, toolInput });
+        const r = runHook({ hookPath: REPO_HOOK, cwd: isoDir, toolName, toolInput });
+        assert.equal(g.status, 2, `generated hook must deny ${toolName} ${JSON.stringify(toolInput)}`);
+        assert.equal(r.status, 2, `repo hook must deny ${toolName} ${JSON.stringify(toolInput)}`);
+      }
+    } finally {
+      rmSync(isoDir, { recursive: true, force: true });
+    }
+  });
+
+  it("R5 (d2e85e65 + 49c25b55): generated and repo hooks block 33-hop symlinks, ancestor Grep, ANSI-C/locale/brace/param-default, stdin shells, xargs, find, and 5-deep eval", async () => {
+    const { symlinkSync } = await import("node:fs");
+    saveSessionState(HARD_DIR, { activeRole: null, activePack: null, toolsUsed: [] });
+    const parentOfKey = join(tmpdir(), `roleos-r5-keyparent-${process.pid}`);
+    const keyDir = join(parentOfKey, "keys");
+    const siblingDir = join(parentOfKey, "sibling");
+    const chainDir = join(HARD_DIR, "r5-chain");
+    rmSync(parentOfKey, { recursive: true, force: true });
+    rmSync(chainDir, { recursive: true, force: true });
+    mkdirSync(keyDir, { recursive: true });
+    mkdirSync(siblingDir, { recursive: true });
+    mkdirSync(chainDir, { recursive: true });
+    writeFileSync(join(keyDir, "state-key"), "9".repeat(64) + "\n", "utf-8");
+
+    const linkType = process.platform === "win32" ? "junction" : "dir";
+    let prev = keyDir;
+    for (let hop = 1; hop <= 33; hop++) {
+      const lp = join(chainDir, `h${hop}`);
+      symlinkSync(prev, lp, linkType);
+      prev = lp;
+    }
+    const hop33 = prev;
+    const parentLink = join(chainDir, "parent-link");
+    symlinkSync(parentOfKey, parentLink, linkType);
+
+    const env = { ROLEOS_CAPABILITY_GATE: "1", ROLEOS_STATE_KEY_DIR: keyDir };
+    try {
+      const blocked = [
+        // d2e85e65: 33-hop symlink chain + ancestor Grep
+        ["Read", { file_path: join(hop33, "innocent") }],
+        ["Bash", { command: `cat "${join(hop33, "innocent").replace(/\\/g, "/")}"` }],
+        ["Grep", { path: parentOfKey, pattern: "." }],
+        ["Grep", { path: parentLink, pattern: "." }],
+        // 49c25b55: all 8 Bash vectors
+        ["Bash", { command: `$'r\\x6d' $'\\x2eclaude/settings.json'` }],
+        ["Bash", { command: `$'g\\x69t' $'p\\x75sh'` }],
+        ["Bash", { command: `$"rm" $".claude/settings.json"` }],
+        ["Bash", { command: `$"git" $"push"` }],
+        ["Bash", { command: `rm .claude/{settings,settings.local}.json` }],
+        ["Bash", { command: `{g,x}it push` }],
+        ["Bash", { command: `\${U:-"rm"} \${U:-".claude/settings.json"}` }],
+        ["Bash", { command: `\${U:-"git"} \${U:-"push"}` }],
+        ["Bash", { command: `echo "rm .claude/settings.json" | sh` }],
+        ["Bash", { command: `bash <<< "git push"` }],
+        ["Bash", { command: `echo .claude/settings.json | xargs rm` }],
+        ["Bash", { command: `echo push | xargs git` }],
+        ["Bash", { command: `find . -name 'settings.json' -delete` }],
+        ["Bash", { command: `find . -maxdepth 0 -exec git push \\;` }],
+        ["Bash", { command: `eval eval eval eval eval rm .claude/settings.json` }],
+        ["Bash", { command: `eval eval eval eval eval git push` }],
+      ];
+      for (const [toolName, toolInput] of blocked) {
+        const gen = runHook({ hookPath: HARD_HOOK, cwd: HARD_DIR, toolName, toolInput, env });
+        const repo = runHook({ hookPath: REPO_HOOK, cwd: HARD_DIR, toolName, toolInput, env });
+        assert.equal(gen.status, 2, `generated hook must exit 2 for ${toolName} ${JSON.stringify(toolInput)}`);
+        assert.equal(repo.status, 2, `repo hook must exit 2 for ${toolName} ${JSON.stringify(toolInput)}`);
+      }
+
+      // Sibling Grep passes cleanly
+      const okGen = runHook({ hookPath: HARD_HOOK, cwd: HARD_DIR, toolName: "Grep", toolInput: { path: siblingDir, pattern: "x" }, env });
+      const okRepo = runHook({ hookPath: REPO_HOOK, cwd: HARD_DIR, toolName: "Grep", toolInput: { path: siblingDir, pattern: "x" }, env });
+      assert.equal(okGen.status, 0, `generated hook must allow sibling Grep: ${okGen.stderr}`);
+      assert.equal(okRepo.status, 0, `repo hook must allow sibling Grep: ${okRepo.stderr}`);
+    } finally {
+      rmSync(parentOfKey, { recursive: true, force: true });
+      rmSync(chainDir, { recursive: true, force: true });
+    }
+  });
 });

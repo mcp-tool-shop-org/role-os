@@ -16,7 +16,7 @@
 import { existsSync, readFileSync, writeFileSync, mkdirSync, statSync, copyFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { schemaFloor, contractFloor } from "./specialist/conformance-consult.mjs";
+import { schemaFloor, contractFloor } from "./specialist/conformance-floor.mjs";
 import { capabilityGate, checkControlFileProtection } from "./specialist/capability-gate.mjs";
 import {
   SESSION_STATE_FILE,
@@ -36,7 +36,7 @@ const SRC_DIR = dirname(fileURLToPath(import.meta.url));
  * Pass `{ allTools: true }` to match every tool (`""`).
  */
 export const DEFAULT_PRE_TOOL_USE_MATCHER =
-  "Bash|Read|Glob|Grep|Write|Edit|NotebookEdit|WebFetch|WebSearch|Agent|mcp__.*";
+  "Bash|Read|Glob|Grep|Write|Edit|MultiEdit|NotebookEdit|WebFetch|WebSearch|Agent|mcp__.*";
 export const DEFAULT_ROLE_TOOLS = ["Read", "Glob", "Grep"];
 
 // ── Hook script generators ────────────────────────────────────────────────────
@@ -465,7 +465,7 @@ export function onPreToolUse(input, opts = {}) {
   const notes = [];
 
   // Advisory: flag write tools without route card after substantial prompts
-  const writeTools = ["Bash", "Write", "Edit", "NotebookEdit"];
+  const writeTools = ["Bash", "Write", "Edit", "MultiEdit", "NotebookEdit"];
   if (writeTools.includes(toolName) && !state.routeCardPresent && (state.substantivePrompts || 0) >= 2) {
     notes.push(`Write tool "${toolName}" used without a route card. If this is substantial work, consider routing first.`);
   }
@@ -559,10 +559,12 @@ export function scaffoldHooks(cwd, opts = {}) {
   mkdirSync(hooksDir, { recursive: true });
 
   // Co-scaffold authoritative stdlib-only helper modules verbatim from src/ so library and
-  // scaffolded hooks always run identical enforcement logic with zero manual escaping/drift.
+  // scaffolded hooks always run identical enforcement logic with zero manual escaping/drift
+  // and zero dynamic imports from writable node_modules paths.
   const sharedModules = {
     "hook-utils.mjs": join(SRC_DIR, "hook-utils.mjs"),
     "capability-gate.mjs": join(SRC_DIR, "specialist", "capability-gate.mjs"),
+    "conformance-floor.mjs": join(SRC_DIR, "specialist", "conformance-floor.mjs"),
   };
   for (const [name, srcPath] of Object.entries(sharedModules)) {
     const destPath = join(hooksDir, name);
@@ -717,11 +719,12 @@ export function generatePreToolUseScript(opts = {}) {
   return `#!/usr/bin/env node
 // Role OS PreToolUse hook — control-file guard (fail-closed) + signed state & role tool law
 // (fail-closed) + capability gate (fail-closed) + conformance floor (advisory, fail-open).
-// SELF-CONTAINED: stdlib-only via co-scaffolded ./capability-gate.mjs and ./hook-utils.mjs.
+// SELF-CONTAINED: stdlib-only via co-scaffolded ./capability-gate.mjs, ./hook-utils.mjs,
+// and ./conformance-floor.mjs — zero external or dynamic package imports.
 import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { capabilityGate, checkControlFileProtection } from "./capability-gate.mjs";
+import { schemaFloor, contractFloor } from "./conformance-floor.mjs";
 import {
   readHookStdin,
   readVerifiedSessionState,
@@ -801,12 +804,12 @@ try {
   }
 
   const notes = [];
-  const writeTools = ["Bash", "Write", "Edit", "NotebookEdit"];
+  const writeTools = ["Bash", "Write", "Edit", "MultiEdit", "NotebookEdit"];
   if (writeTools.includes(toolName) && !state.routeCardPresent && (state.substantivePrompts || 0) >= 2) {
     notes.push(\`Write tool "\${toolName}" used without route card. Consider /roleos-route.\`);
   }
 
-  // 5. Tool-Call Conformance floor (advisory, deterministic, fail-open).
+  // 5. Tool-Call Conformance floor (advisory, deterministic, fail-open, self-contained).
   if (toolName && (!CONTRACT_TOOLS || CONTRACT_TOOLS.has(toolName))) {
     try {
       const catPath = join(cwd, ".claude", "role-os", "tool-contracts.json");
@@ -816,16 +819,10 @@ try {
           const catalog = JSON.parse(rawCatalog);
           const entry = catalog && typeof catalog === "object" && Object.hasOwn(catalog, toolName) ? catalog[toolName] : null;
           if (entry) {
-            const libPath = join(cwd, "node_modules", "role-os", "src", "specialist", "conformance-consult.mjs");
-            if (!existsSync(libPath)) {
-              warnOnce(cwd, "conformance-lib-unresolvable", "tool-contracts.json catalogs this tool but the role-os library is not installed locally (" + libPath + " not found) — the advisory conformance floor is OFF. Run: npm i -D role-os");
-            } else {
-              const { schemaFloor, contractFloor } = await import(pathToFileURL(libPath).href);
-              const tool = { name: toolName, contract: entry.contract, params: entry.params || [], constraints: entry.constraints || [] };
-              const call = (input.tool_input && typeof input.tool_input === "object") ? input.tool_input : {};
-              const v = [...schemaFloor(tool, call).violations, ...contractFloor(tool, call, entry.state_struct || null).violations];
-              if (v.length) notes.push(\`Tool-Call Conformance (advisory): "\${toolName}" appears NONCONFORMANT — \${v.join("; ")}.\`);
-            }
+            const tool = { name: toolName, contract: entry.contract, params: entry.params || [], constraints: entry.constraints || [] };
+            const call = (input.tool_input && typeof input.tool_input === "object") ? input.tool_input : {};
+            const v = [...schemaFloor(tool, call).violations, ...contractFloor(tool, call, entry.state_struct || null).violations];
+            if (v.length) notes.push(\`Tool-Call Conformance (advisory): "\${toolName}" appears NONCONFORMANT — \${v.join("; ")}.\`);
           }
         }
       }

@@ -30,6 +30,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, posix, resolve } from "node:path";
 
 export const CAPABILITIES_FILE = ".claude/role-os/capabilities.json";
+export const TOOL_CONTRACTS_FILE = ".claude/role-os/tool-contracts.json";
 export const STATE_KEY_FILENAME = "state-key";
 
 export const PROTECTED_CONTROL_FILES = [
@@ -40,27 +41,49 @@ export const PROTECTED_CONTROL_FILES = [
   ".claude/hooks/stop.mjs",
   ".claude/hooks/capability-gate.mjs",
   ".claude/hooks/hook-utils.mjs",
+  ".claude/hooks/conformance-floor.mjs",
   ".claude/hooks/session-state.json",
   ".claude/settings.json",
   ".claude/settings.local.json",
   CAPABILITIES_FILE,
+  TOOL_CONTRACTS_FILE,
+  "node_modules/role-os/src/specialist/conformance-consult.mjs",
+  "node_modules/@mcptoolshop/role-os/src/specialist/conformance-consult.mjs",
 ];
 
 export const PROTECTED_CONTROL_DIRS = [
   ".claude",
   ".claude/hooks",
   ".claude/role-os",
+  "node_modules/role-os",
+  "node_modules/@mcptoolshop/role-os",
 ];
+
+const PROTECTED_CONTROL_TREES = [
+  ".claude/hooks",
+  ".claude/role-os",
+  "node_modules/role-os",
+  "node_modules/@mcptoolshop/role-os",
+];
+
+const PROTECTED_BASENAMES = new Set([
+  "conformance-consult.mjs",
+]);
 
 const PROTECTED_PATH_HINTS = [
   ".claude",
   "capabilities.json",
+  "tool-contracts.json",
   "settings.json",
   "settings.local.json",
   "session-state.json",
   "pre-tool-use.mjs",
   "capability-gate.mjs",
   "hook-utils.mjs",
+  "conformance-floor.mjs",
+  "conformance-consult.mjs",
+  "node_modules/role-os",
+  "node_modules/@mcptoolshop/role-os",
   "session-start.mjs",
   "prompt-submit.mjs",
   "subagent-start.mjs",
@@ -77,7 +100,7 @@ const STATE_KEY_HINTS = [
   "roleos_state_key_dir",
 ];
 
-const FILE_WRITE_TOOLS = new Set(["Write", "Edit", "NotebookEdit"]);
+const FILE_WRITE_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
 const WRITE_COMMANDS = new Set([
   "tee",
   "cp",
@@ -120,6 +143,10 @@ const SHELL_WRAPPERS = new Set([
   "dash",
   "ash",
   "ksh",
+  "fish",
+  "csh",
+  "tcsh",
+  "mksh",
   "pwsh",
   "powershell",
 ]);
@@ -131,6 +158,7 @@ const INLINE_INTERPRETERS = new Set([
   "python3",
   "py",
   "ruby",
+  "perl",
   "pwsh",
   "powershell",
   "bash",
@@ -139,6 +167,10 @@ const INLINE_INTERPRETERS = new Set([
   "dash",
   "ash",
   "ksh",
+  "fish",
+  "csh",
+  "tcsh",
+  "mksh",
 ]);
 
 const COMMAND_PREFIX_WRAPPERS = new Set([
@@ -149,7 +181,32 @@ const COMMAND_PREFIX_WRAPPERS = new Set([
   "nohup",
   "sudo",
   "timeout",
-  "xargs",
+]);
+
+const RECURSIVE_SEARCH_COMMANDS = new Set([
+  "grep",
+  "egrep",
+  "fgrep",
+  "rg",
+  "ag",
+  "ack",
+  "find",
+  "fd",
+  "tar",
+  "zip",
+  "rsync",
+  "cp",
+]);
+
+const ALWAYS_RECURSIVE_SEARCH_COMMANDS = new Set([
+  "rg",
+  "ag",
+  "ack",
+  "find",
+  "fd",
+  "tar",
+  "zip",
+  "rsync",
 ]);
 
 const ASSIGNMENT_BUILTINS = new Set([
@@ -188,6 +245,16 @@ const GATED_BINARY_NAMES = new Set([
 
 const MAX_SYMLINK_HOPS = 32;
 const MAX_SHELL_DEPTH = 4;
+const MAX_BRACE_EXPANSIONS = 128;
+const MAX_BRACE_DEPTH = 6;
+const MAX_PARAM_DEPTH = 4;
+
+const FAIL_CLOSED_SHELL_GATES = {
+  "shell:stdin-exec": "stdin-fed shell execution",
+  "shell:depth-exceeded": "nested shell/eval depth exceeded limit",
+  "shell:xargs-opaque": "xargs execution with unanalyzable input",
+  "shell:brace-overflow": "brace expansion exceeded analysis cap",
+};
 
 // ── Path normalization & POSIX-semantics symlink resolution ──────────────────
 
@@ -213,6 +280,7 @@ function samePath(a, b) {
 }
 
 function isInsideDir(candidate, dir) {
+  if (!candidate || !dir) return false;
   const nc = stripWindowsExtendedPrefix(candidate).replace(/\\/g, "/").replace(/\/+$/, "");
   const nd = stripWindowsExtendedPrefix(dir).replace(/\\/g, "/").replace(/\/+$/, "");
   if (process.platform === "win32") {
@@ -397,12 +465,9 @@ export function resolveCanonicalPath(targetPath, baseDir = process.cwd()) {
       let linkTarget;
       try {
         linkTarget = readlinkSync(next);
-      } catch (readErr) {
-        if (readErr && readErr.code === "ELOOP") {
-          return { path: null, loop: true };
-        }
-        tail.push(seg);
-        continue;
+      } catch {
+        // An existing symlink whose target cannot be read must fail closed.
+        return { path: null, loop: true };
       }
       const linkParsed = parseRawPath(linkTarget);
       if (linkParsed.root) {
@@ -519,14 +584,18 @@ function checkLexicalStateKeyPath(raw) {
 /**
  * Determine whether `rawPath` targets the out-of-repo HMAC session-state signing key
  * file or directory (via direct path, `~`, `..`, symlink, or glob).
+ * Fails CLOSED when symlink resolution hits the hop limit or a loop (`canonRes.loop`).
+ * When `opts.matchAncestors` is true (used by recursive Grep/Glob/find/grep), also matches
+ * any directory that is an ancestor of (contains) a protected state-key directory or file.
  *
  * @param {string} rawPath
  * @param {string} [cwd]
  * @param {string | null} [baseDir]
  * @param {Token | null} [token]
+ * @param {{ matchAncestors?: boolean }} [opts]
  * @returns {string | null}
  */
-export function matchProtectedStateKeyPath(rawPath, cwd = process.cwd(), baseDir = null, token = null) {
+export function matchProtectedStateKeyPath(rawPath, cwd = process.cwd(), baseDir = null, token = null, opts = {}) {
   if (typeof rawPath !== "string" || !rawPath.trim()) return null;
   const trimmed = stripOuterQuotes(rawPath);
   if (!trimmed) return null;
@@ -534,6 +603,7 @@ export function matchProtectedStateKeyPath(rawPath, cwd = process.cwd(), baseDir
   const expanded = expandTilde(trimmed);
   const effectiveBase = baseDir || cwd || process.cwd();
   const targets = getStateKeyTargets();
+  const matchAncestors = Boolean(opts && opts.matchAncestors);
 
   const lexHit = checkLexicalStateKeyPath(expanded);
   if (lexHit) return lexHit;
@@ -541,7 +611,8 @@ export function matchProtectedStateKeyPath(rawPath, cwd = process.cwd(), baseDir
   const resolvedLex = resolve(effectiveBase, expanded);
   const canonRes = resolveCanonicalPath(expanded, effectiveBase);
   if (canonRes.loop) {
-    return null;
+    // Fail CLOSED on symlink hop-limit (> MAX_SYMLINK_HOPS) or symlink loop/readlink error.
+    return "state-key (symlink hop limit / loop)";
   }
 
   const candidates = [resolvedLex];
@@ -554,9 +625,11 @@ export function matchProtectedStateKeyPath(rawPath, cwd = process.cwd(), baseDir
   for (const cand of candidates) {
     for (const filePath of targets.files) {
       if (samePath(cand, filePath)) return filePath;
+      if (matchAncestors && isInsideDir(filePath, cand)) return filePath;
     }
     for (const dirPath of targets.dirs) {
       if (isInsideDir(cand, dirPath)) return dirPath;
+      if (matchAncestors && isInsideDir(dirPath, cand)) return dirPath;
     }
   }
 
@@ -580,7 +653,7 @@ export function matchProtectedStateKeyPath(rawPath, cwd = process.cwd(), baseDir
 // ── Linear-time glob matcher (zero regex, zero backtracking) ─────────────────
 
 /**
- * @typedef {{ ch: string, quoted: boolean }} GlobChar
+ * @typedef {{ ch: string, quoted: boolean, braceMeta?: "{" | "," | "}" }} GlobChar
  * @typedef {{ kind: "lit", ch: string } | { kind: "any" } | { kind: "star" } | { kind: "class", negated: boolean, singles: Set<string>, ranges: Array<[string, string]> }} GlobAtom
  */
 
@@ -1015,13 +1088,30 @@ export function matchGlobPath(rawPattern, cwd, { includeDirs = false, baseDir = 
     }
   }
 
-  for (const hooksDir of controlPathCandidates(cwd, ".claude/hooks")) {
-    const hp = parseRawPath(hooksDir);
-    if (foldCase(hp.root) !== foldCase(prefixParsed.root)) continue;
-    // Pattern like `.claude/hooks/*` or `.claude/hooks/custom*` -> prefix is inside/at hooksDir
-    if (fullPatSegs.length > hp.parts.length) {
-      if (matchGlobSegments(fullPatSegs.slice(0, hp.parts.length), hp.parts, true)) {
-        return ".claude/hooks/*";
+  for (const treeRel of PROTECTED_CONTROL_TREES) {
+    for (const treeDir of controlPathCandidates(cwd, treeRel)) {
+      const tp = parseRawPath(treeDir);
+      if (foldCase(tp.root) !== foldCase(prefixParsed.root)) continue;
+      // Pattern like `.claude/hooks/*`, `.claude/role-os/*`, `node_modules/role-os/*`
+      if (fullPatSegs.length > tp.parts.length) {
+        if (matchGlobSegments(fullPatSegs.slice(0, tp.parts.length), tp.parts, true)) {
+          return `${treeRel}/*`;
+        }
+      }
+    }
+  }
+
+  // Basename glob check for protected runtime filenames (e.g. `**/conformance-con*.mjs`),
+  // requiring the filename segment to explicitly reference `conformance` so generic globs
+  // like `src/*.mjs` never false-positive.
+  const lastSeg = suffixSegs[suffixSegs.length - 1];
+  if (lastSeg) {
+    const lastText = lastSeg.map((c) => c.ch).join("").toLowerCase();
+    if (lastText.includes("conformance")) {
+      for (const baseName of PROTECTED_BASENAMES) {
+        if (matchGlobSegment(lastSeg, baseName, true)) {
+          return `**/${baseName}`;
+        }
       }
     }
   }
@@ -1087,13 +1177,14 @@ export function targetsCapabilitiesManifest(rawPath, cwd, baseDir = null, token 
 
 /**
  * Determine whether `rawPath` targets any Role OS control file (hooks, settings, session state,
- * capability manifest) or, when `includeDirs` is true, a protected control directory
- * (`.claude`, `.claude/hooks`, `.claude/role-os`). Resolves symlinks component-by-component
- * BEFORE collapsing `..`, and evaluates mid-path/leading/trailing globs.
+ * capability manifest, tool-contracts catalog, or Role OS `node_modules` runtime files) or, when
+ * `includeDirs` is true, a protected control directory. When `matchAncestors` is true (used by
+ * recursive `find -delete`/`find -exec`), also matches ancestors of protected control trees.
+ * Resolves symlinks component-by-component BEFORE collapsing `..`, and evaluates globs.
  *
  * Returns the matched canonical control target string, or null if not protected.
  */
-export function matchProtectedControlPath(rawPath, cwd, { includeDirs = false, baseDir = null, token = null } = {}) {
+export function matchProtectedControlPath(rawPath, cwd, { includeDirs = false, matchAncestors = false, baseDir = null, token = null } = {}) {
   if (typeof rawPath !== "string" || !rawPath.trim()) return null;
   const trimmed = stripOuterQuotes(rawPath);
   if (!trimmed) return null;
@@ -1110,8 +1201,16 @@ export function matchProtectedControlPath(rawPath, cwd, { includeDirs = false, b
         return rel;
       }
     }
-    if (lowerPosix.startsWith(".claude/hooks/") || lowerPosix.includes("/.claude/hooks/")) {
-      return ".claude/hooks/*";
+    for (const treeRel of PROTECTED_CONTROL_TREES) {
+      const lowerTree = treeRel.toLowerCase();
+      if (lowerPosix.startsWith(lowerTree + "/") || lowerPosix.includes("/" + lowerTree + "/")) {
+        return `${treeRel}/*`;
+      }
+    }
+    const lastSlash = lowerPosix.lastIndexOf("/");
+    const baseName = lastSlash >= 0 ? lowerPosix.slice(lastSlash + 1) : lowerPosix;
+    if (PROTECTED_BASENAMES.has(baseName)) {
+      return `**/${baseName}`;
     }
     if (includeDirs) {
       for (const dirRel of PROTECTED_CONTROL_DIRS) {
@@ -1158,16 +1257,22 @@ export function matchProtectedControlPath(rawPath, cwd, { includeDirs = false, b
           return rel;
         }
       }
-      for (const hooksDirAbs of controlPathCandidates(cwd, ".claude/hooks")) {
-        if (isInsideDir(target, hooksDirAbs)) {
-          if (!samePath(target, hooksDirAbs)) return ".claude/hooks/*";
-          if (includeDirs) return ".claude/hooks";
+      for (const treeRel of PROTECTED_CONTROL_TREES) {
+        for (const treeDirAbs of controlPathCandidates(cwd, treeRel)) {
+          if (isInsideDir(target, treeDirAbs)) {
+            if (!samePath(target, treeDirAbs)) return `${treeRel}/*`;
+            if (includeDirs) return treeRel;
+          }
+          if (matchAncestors && isInsideDir(treeDirAbs, target)) {
+            return treeRel;
+          }
         }
       }
-      if (includeDirs) {
+      if (includeDirs || matchAncestors) {
         for (const dirRel of PROTECTED_CONTROL_DIRS) {
-          if (controlPathCandidates(cwd, dirRel).some((mp) => samePath(target, mp))) {
-            return dirRel;
+          for (const dirAbs of controlPathCandidates(cwd, dirRel)) {
+            if (includeDirs && samePath(target, dirAbs)) return dirRel;
+            if (matchAncestors && isInsideDir(dirAbs, target)) return dirRel;
           }
         }
       }
@@ -1187,6 +1292,9 @@ export function matchProtectedControlPath(rawPath, cwd, { includeDirs = false, b
  *   hasUnquotedGlob: boolean,
  *   hasCommandSubst: boolean,
  *   hasIndirectVar: boolean,
+ *   hasBraceOverflow?: boolean,
+ *   braceGroupId?: number,
+ *   isProcSubst?: "<(" | ">(",
  *   substitutions: string[],
  *   usedVars: string[],
  *   isOperator?: boolean,
@@ -1200,7 +1308,9 @@ export function matchProtectedControlPath(rawPath, cwd, { includeDirs = false, b
  *   assignments: Array<{ name: string, value: string, append: boolean, tainted: boolean, substitutions: string[] }>,
  *   commandTokens: Token[],
  *   redirTargets: Token[],
+ *   redirInTargets: Array<{ op: string, token: Token | null }>,
  *   hasRedirOut: boolean,
+ *   hasRedirIn: boolean,
  *   subshellDepth: number,
  * }} ShellSegment
  */
@@ -1235,8 +1345,104 @@ function seedShellVars() {
   return vars;
 }
 
+function isHexDigit(ch) {
+  const code = ch.charCodeAt(0);
+  return (code >= 48 && code <= 57) || (code >= 65 && code <= 70) || (code >= 97 && code <= 102);
+}
+
+function isOctalDigit(ch) {
+  const code = ch.charCodeAt(0);
+  return code >= 48 && code <= 55;
+}
+
 /**
- * Read a balanced `$(...)` command substitution starting right after `$(`.
+ * Decode an ANSI-C quoted string `$'...'` starting right after `$'`.
+ * Supports standard POSIX/Bash escapes: \\ \' \" \? \a \b \e \E \f \n \r \t \v
+ * \xHH, \uHHHH, \UHHHHHHHH, \NNN octal, and \cX control chars.
+ *
+ * @param {string} src
+ * @param {number} start
+ * @returns {{ decoded: string, nextIndex: number }}
+ */
+function readAnsiCQuote(src, start) {
+  let i = start;
+  let decoded = "";
+  while (i < src.length) {
+    const ch = src[i];
+    if (ch === "'") {
+      return { decoded, nextIndex: i + 1 };
+    }
+    if (ch === "\\" && i + 1 < src.length) {
+      const nxt = src[i + 1];
+      if (nxt === "\\" || nxt === "'" || nxt === '"' || nxt === "?") {
+        decoded += nxt;
+        i += 2;
+        continue;
+      }
+      if (nxt === "a") { decoded += "\x07"; i += 2; continue; }
+      if (nxt === "b") { decoded += "\b"; i += 2; continue; }
+      if (nxt === "e" || nxt === "E") { decoded += "\x1b"; i += 2; continue; }
+      if (nxt === "f") { decoded += "\f"; i += 2; continue; }
+      if (nxt === "n") { decoded += "\n"; i += 2; continue; }
+      if (nxt === "r") { decoded += "\r"; i += 2; continue; }
+      if (nxt === "t") { decoded += "\t"; i += 2; continue; }
+      if (nxt === "v") { decoded += "\v"; i += 2; continue; }
+      if (nxt === "x") {
+        let j = i + 2;
+        while (j < src.length && j < i + 4 && isHexDigit(src[j])) j++;
+        if (j > i + 2) {
+          decoded += String.fromCharCode(parseInt(src.slice(i + 2, j), 16));
+          i = j;
+          continue;
+        }
+        decoded += "\\x";
+        i += 2;
+        continue;
+      }
+      if (nxt === "u" || nxt === "U") {
+        const maxDigits = nxt === "u" ? 4 : 8;
+        let j = i + 2;
+        while (j < src.length && j < i + 2 + maxDigits && isHexDigit(src[j])) j++;
+        if (j > i + 2) {
+          const cp = parseInt(src.slice(i + 2, j), 16);
+          decoded += cp <= 0x10ffff ? String.fromCodePoint(cp) : "\uFFFD";
+          i = j;
+          continue;
+        }
+        decoded += "\\" + nxt;
+        i += 2;
+        continue;
+      }
+      if (isOctalDigit(nxt)) {
+        let j = i + 1;
+        while (j < src.length && j < i + 4 && isOctalDigit(src[j])) j++;
+        decoded += String.fromCharCode(parseInt(src.slice(i + 1, j), 8) & 0xff);
+        i = j;
+        continue;
+      }
+      if (nxt === "c" && i + 2 < src.length) {
+        if (src[i + 2] === "\\" && i + 3 < src.length && src[i + 3] === "\\") {
+          decoded += "\x1c";
+          i += 4;
+          continue;
+        }
+        const cc = src[i + 2];
+        decoded += cc === "?" ? "\x7f" : String.fromCharCode(cc.toUpperCase().charCodeAt(0) ^ 64);
+        i += 3;
+        continue;
+      }
+      decoded += "\\" + nxt;
+      i += 2;
+      continue;
+    }
+    decoded += ch;
+    i++;
+  }
+  return { decoded, nextIndex: src.length };
+}
+
+/**
+ * Read a balanced `$(...)` command substitution (or `<(...)`/`>(...)`) starting right after `(`.
  * Returns `{ inner, nextIndex }`.
  *
  * @param {string} src
@@ -1253,6 +1459,15 @@ function readDollarParen(src, start) {
       i++;
       continue;
     }
+    if (quote === "$'") {
+      if (ch === "\\" && i + 1 < src.length) {
+        i += 2;
+        continue;
+      }
+      if (ch === "'") quote = "";
+      i++;
+      continue;
+    }
     if (ch === "\\" && i + 1 < src.length) {
       i += 2;
       continue;
@@ -1260,6 +1475,16 @@ function readDollarParen(src, start) {
     if (quote === '"') {
       if (ch === '"') quote = "";
       i++;
+      continue;
+    }
+    if (ch === "$" && src[i + 1] === "'") {
+      quote = "$'";
+      i += 2;
+      continue;
+    }
+    if (ch === "$" && src[i + 1] === '"') {
+      quote = '"';
+      i += 2;
       continue;
     }
     if (ch === "'" || ch === '"') {
@@ -1306,44 +1531,295 @@ function readBacktick(src, start) {
 }
 
 /**
+ * Expand and unquote the word operand inside `${VAR:-word}`, `${VAR:=word}`, `${VAR:+word}`, etc.
+ * Handles `'...'`, `"..."`, `$'...'`, `$"..."`, backslash escapes, nested `$VAR`/`${...}`,
+ * and command substitutions.
+ *
+ * @param {string} word
+ * @param {boolean} inDoubleQuote
+ * @param {Map<string, string>} vars
+ * @param {Set<string>} taintedVars
+ * @param {number} depth
+ */
+function expandParamWord(word, inDoubleQuote, vars, taintedVars, depth) {
+  /** @type {GlobChar[]} */
+  const globChars = [];
+  let value = "";
+  let hasUnquotedGlob = false;
+  let hasCommandSubst = false;
+  let hasIndirectVar = false;
+  /** @type {string[]} */
+  const substitutions = [];
+  /** @type {string[]} */
+  const usedVars = [];
+
+  const append = (text, quoted) => {
+    value += text;
+    for (let k = 0; k < text.length; k++) {
+      const ch = text[k];
+      globChars.push({ ch, quoted });
+      if (!quoted && (ch === "*" || ch === "?" || ch === "[")) {
+        hasUnquotedGlob = true;
+      }
+    }
+  };
+
+  if (depth > MAX_PARAM_DEPTH) {
+    append(word, inDoubleQuote);
+    return { value, globChars, hasUnquotedGlob, hasCommandSubst: true, hasIndirectVar: true, substitutions, usedVars };
+  }
+
+  let i = 0;
+  while (i < word.length) {
+    const c = word[i];
+
+    // ANSI-C quoting `$'...'` inside unquoted parameter word
+    if (!inDoubleQuote && c === "$" && word[i + 1] === "'") {
+      const ansi = readAnsiCQuote(word, i + 2);
+      append(ansi.decoded, true);
+      i = ansi.nextIndex;
+      continue;
+    }
+
+    // Locale quoting `$"..."` inside unquoted parameter word
+    if (!inDoubleQuote && c === "$" && word[i + 1] === '"') {
+      i += 1;
+      continue;
+    }
+
+    // Single-quoted literal span (outside outer double quotes)
+    if (!inDoubleQuote && c === "'") {
+      i++;
+      while (i < word.length && word[i] !== "'") {
+        append(word[i], true);
+        i++;
+      }
+      if (i < word.length && word[i] === "'") i++;
+      continue;
+    }
+
+    // Double-quoted span (Bash strips inner `"..."` both unquoted and inside `"${V:-"x"}"`)
+    if (c === '"') {
+      i++;
+      while (i < word.length && word[i] !== '"') {
+        const dc = word[i];
+        if (dc === "\\" && i + 1 < word.length) {
+          const dn = word[i + 1];
+          if (dn === '"' || dn === "\\" || dn === "$" || dn === "`") {
+            append(dn, true);
+            i += 2;
+            continue;
+          }
+          append(dc, true);
+          append(dn, true);
+          i += 2;
+          continue;
+        }
+        if (dc === "$" && word[i + 1] === "(") {
+          const sub = readDollarParen(word, i + 2);
+          hasCommandSubst = true;
+          substitutions.push(sub.inner);
+          append("$(" + sub.inner + ")", true);
+          i = sub.nextIndex;
+          continue;
+        }
+        if (dc === "`") {
+          const sub = readBacktick(word, i + 1);
+          hasCommandSubst = true;
+          substitutions.push(sub.inner);
+          append("`" + sub.inner + "`", true);
+          i = sub.nextIndex;
+          continue;
+        }
+        if (dc === "$") {
+          const v = readDollarVar(word, i, vars, taintedVars, true, depth + 1);
+          if (v) {
+            if (v.name) usedVars.push(v.name);
+            if (v.usedVars) usedVars.push(...v.usedVars);
+            if (v.substitutions) substitutions.push(...v.substitutions);
+            if (v.indirect) hasIndirectVar = true;
+            if (v.tainted) hasCommandSubst = true;
+            append(v.expanded, true);
+            i = v.nextIndex;
+            continue;
+          }
+        }
+        append(dc, true);
+        i++;
+      }
+      if (i < word.length && word[i] === '"') i++;
+      continue;
+    }
+
+    // Backslash escape
+    if (c === "\\" && i + 1 < word.length) {
+      append(word[i + 1], true);
+      i += 2;
+      continue;
+    }
+
+    // Command substitution
+    if (c === "$" && word[i + 1] === "(") {
+      const sub = readDollarParen(word, i + 2);
+      hasCommandSubst = true;
+      substitutions.push(sub.inner);
+      append("$(" + sub.inner + ")", true);
+      i = sub.nextIndex;
+      continue;
+    }
+    if (c === "`") {
+      const sub = readBacktick(word, i + 1);
+      hasCommandSubst = true;
+      substitutions.push(sub.inner);
+      append("`" + sub.inner + "`", true);
+      i = sub.nextIndex;
+      continue;
+    }
+
+    // Nested variable expansion
+    if (c === "$") {
+      const v = readDollarVar(word, i, vars, taintedVars, inDoubleQuote, depth + 1);
+      if (v) {
+        if (v.name) usedVars.push(v.name);
+        if (v.usedVars) usedVars.push(...v.usedVars);
+        if (v.substitutions) substitutions.push(...v.substitutions);
+        if (v.indirect) hasIndirectVar = true;
+        if (v.tainted) hasCommandSubst = true;
+        if (v.globChars && !inDoubleQuote) {
+          for (const gc of v.globChars) {
+            value += gc.ch;
+            globChars.push(gc);
+            if (!gc.quoted && (gc.ch === "*" || gc.ch === "?" || gc.ch === "[")) {
+              hasUnquotedGlob = true;
+            }
+          }
+        } else {
+          append(v.expanded, inDoubleQuote);
+        }
+        i = v.nextIndex;
+        continue;
+      }
+    }
+
+    append(c, inDoubleQuote);
+    i++;
+  }
+
+  return { value, globChars, hasUnquotedGlob, hasCommandSubst, hasIndirectVar, substitutions, usedVars };
+}
+
+/**
+ * Scan `${...}` body starting right after `${` while honoring quotes (`'`, `"`, `$'...'`,
+ * `$"..."`), escapes, nested `${...}`, and `$(...)`.
+ *
+ * @param {string} src
+ * @param {number} start
+ */
+function findClosingParamBrace(src, start) {
+  let i = start;
+  let depth = 1;
+  let quote = "";
+  while (i < src.length && depth > 0) {
+    const ch = src[i];
+    if (quote === "'") {
+      if (ch === "'") quote = "";
+      i++;
+      continue;
+    }
+    if (quote === "$'") {
+      if (ch === "\\" && i + 1 < src.length) {
+        i += 2;
+        continue;
+      }
+      if (ch === "'") quote = "";
+      i++;
+      continue;
+    }
+    if (ch === "\\" && i + 1 < src.length) {
+      i += 2;
+      continue;
+    }
+    if (quote === '"') {
+      if (ch === '"') quote = "";
+      else if (ch === "$" && src[i + 1] === "(") {
+        i = readDollarParen(src, i + 2).nextIndex;
+        continue;
+      } else if (ch === "`") {
+        i = readBacktick(src, i + 1).nextIndex;
+        continue;
+      }
+      i++;
+      continue;
+    }
+    if (ch === "$" && src[i + 1] === "'") {
+      quote = "$'";
+      i += 2;
+      continue;
+    }
+    if (ch === "$" && src[i + 1] === '"') {
+      quote = '"';
+      i += 2;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      i++;
+      continue;
+    }
+    if (ch === "$" && src[i + 1] === "(") {
+      i = readDollarParen(src, i + 2).nextIndex;
+      continue;
+    }
+    if (ch === "`") {
+      i = readBacktick(src, i + 1).nextIndex;
+      continue;
+    }
+    if (ch === "{") depth++;
+    else if (ch === "}") {
+      depth--;
+      if (depth === 0) break;
+    }
+    i++;
+  }
+  return i;
+}
+
+/**
  * Parse a `$VAR` / `${...}` reference starting at `$`.
- * Returns `{ expanded, name, indirect, hasSubst, nextIndex, raw }`.
+ * Supports quoted parameter defaults/alternates/assignments (`${VAR:-"val"}`,
+ * `${VAR:="val"}`, `${VAR:+"val"}`, `${VAR:-'val'}`, `${VAR:-$'val'}`, `${VAR:-$"val"}`)
+ * as well as positional parameters (`$1`..`$9`, `$@`, `$*`) when bound in `vars`.
  *
  * @param {string} src
  * @param {number} pos
  * @param {Map<string, string>} vars
  * @param {Set<string>} taintedVars
+ * @param {boolean} [inDoubleQuote]
+ * @param {number} [depth]
  */
-function readDollarVar(src, pos, vars, taintedVars) {
+function readDollarVar(src, pos, vars, taintedVars, inDoubleQuote = false, depth = 0) {
   const next = src[pos + 1];
   if (!next) return null;
 
   if (next === "{") {
-    let i = pos + 2;
-    let depth = 1;
-    while (i < src.length && depth > 0) {
-      if (src[i] === "\\" && i + 1 < src.length) {
-        i += 2;
-        continue;
-      }
-      if (src[i] === "{") depth++;
-      else if (src[i] === "}") {
-        depth--;
-        if (depth === 0) break;
-      }
-      i++;
-    }
-    const body = src.slice(pos + 2, i);
-    const nextIndex = i < src.length ? i + 1 : src.length;
+    const closeIdx = findClosingParamBrace(src, pos + 2);
+    const body = src.slice(pos + 2, closeIdx);
+    const nextIndex = closeIdx < src.length ? closeIdx + 1 : src.length;
     const raw = src.slice(pos, nextIndex);
 
     if (body.startsWith("!")) {
       return { expanded: raw, name: body.slice(1), indirect: true, tainted: true, nextIndex, raw };
     }
 
-    // Extract simple variable name prefix
+    // Support `${1}`, `${@}`, `${*}` positional parameters and normal variable names
     let nameEnd = 0;
-    while (nameEnd < body.length && isVarNameChar(body[nameEnd])) nameEnd++;
+    if (body.length > 0 && (body[0] === "@" || body[0] === "*")) {
+      nameEnd = 1;
+    } else if (body.length > 0 && isAsciiDigit(body[0])) {
+      while (nameEnd < body.length && isAsciiDigit(body[nameEnd])) nameEnd++;
+    } else {
+      while (nameEnd < body.length && isVarNameChar(body[nameEnd])) nameEnd++;
+    }
     const name = body.slice(0, nameEnd);
     const rest = body.slice(nameEnd);
 
@@ -1352,12 +1828,79 @@ function readDollarVar(src, pos, vars, taintedVars) {
       return { expanded: val, name, indirect: false, tainted: taintedVars.has(name), nextIndex, raw };
     }
 
-    // Support `${VAR:-default}`, `${VAR:=default}`, `${VAR-default}`, `${VAR=default}`
-    if (name && (rest.startsWith(":-") || rest.startsWith(":=") || rest.startsWith("-") || rest.startsWith("="))) {
-      const opLen = (rest[0] === ":") ? 2 : 1;
-      const fallback = rest.slice(opLen);
-      const val = vars.has(name) && vars.get(name) ? vars.get(name) : fallback;
-      return { expanded: val, name, indirect: false, tainted: taintedVars.has(name), nextIndex, raw };
+    // Support `${VAR:-word}`, `${VAR-word}`, `${VAR:=word}`, `${VAR=word}`,
+    // `${VAR:+word}`, `${VAR+word}`, `${VAR:?word}`, `${VAR?word}` with full unquoting.
+    const colon = rest.startsWith(":");
+    const opChar = colon ? rest[1] : rest[0];
+    if (name && (opChar === "-" || opChar === "=" || opChar === "+" || opChar === "?")) {
+      const opLen = colon ? 2 : 1;
+      const wordRaw = rest.slice(opLen);
+      const wordExp = expandParamWord(wordRaw, inDoubleQuote, vars, taintedVars, depth + 1);
+      const isSet = vars.has(name);
+      const curVal = isSet ? vars.get(name) : "";
+      const isNonEmpty = isSet && Boolean(curVal);
+
+      if (opChar === "-" || opChar === "=") {
+        const useVar = colon ? isNonEmpty : isSet;
+        if (useVar) {
+          return {
+            expanded: curVal,
+            name,
+            indirect: false,
+            tainted: taintedVars.has(name),
+            nextIndex,
+            raw,
+          };
+        }
+        if (opChar === "=") {
+          vars.set(name, wordExp.value);
+          if (wordExp.hasCommandSubst || wordExp.hasIndirectVar) taintedVars.add(name);
+          else taintedVars.delete(name);
+        }
+        return {
+          expanded: wordExp.value,
+          globChars: wordExp.globChars,
+          name,
+          indirect: wordExp.hasIndirectVar,
+          tainted: taintedVars.has(name) || wordExp.hasCommandSubst,
+          substitutions: wordExp.substitutions,
+          usedVars: wordExp.usedVars,
+          nextIndex,
+          raw,
+        };
+      }
+
+      if (opChar === "+") {
+        // If explicitly known to be empty (and `:+`), alternate is inactive; if set OR unknown
+        // ambient env var (e.g. `${PATH:+"push"}`), conservatively evaluate the alternate word!
+        const active = isSet ? (colon ? isNonEmpty : true) : true;
+        if (!active) {
+          return { expanded: "", name, indirect: false, tainted: taintedVars.has(name), nextIndex, raw };
+        }
+        return {
+          expanded: wordExp.value,
+          globChars: wordExp.globChars,
+          name,
+          indirect: wordExp.hasIndirectVar,
+          tainted: taintedVars.has(name) || wordExp.hasCommandSubst,
+          substitutions: wordExp.substitutions,
+          usedVars: wordExp.usedVars,
+          nextIndex,
+          raw,
+        };
+      }
+
+      // `:?` / `?`
+      return {
+        expanded: curVal,
+        name,
+        indirect: wordExp.hasIndirectVar,
+        tainted: taintedVars.has(name) || wordExp.hasCommandSubst,
+        substitutions: wordExp.substitutions,
+        usedVars: wordExp.usedVars,
+        nextIndex,
+        raw,
+      };
     }
 
     // Complex parameter expansions (e.g. `${VAR/a/b}`, `${VAR@Q}`, `${VAR:0:2}`)
@@ -1366,6 +1909,14 @@ function readDollarVar(src, pos, vars, taintedVars) {
       return { expanded: val, name, indirect: true, tainted: true, nextIndex, raw };
     }
     return { expanded: raw, name: "", indirect: true, tainted: true, nextIndex, raw };
+  }
+
+  // Positional parameters `$0`..`$9`, `$@`, `$*` when bound in vars
+  if (isAsciiDigit(next) || next === "@" || next === "*") {
+    const name = next;
+    const raw = src.slice(pos, pos + 2);
+    const val = vars.has(name) ? vars.get(name) : "";
+    return { expanded: val, name, indirect: false, tainted: taintedVars.has(name), nextIndex: pos + 2, raw };
   }
 
   if (isVarNameStart(next)) {
@@ -1380,10 +1931,198 @@ function readDollarVar(src, pos, vars, taintedVars) {
   return null;
 }
 
+// ── Bounded Bash brace expansion (`{a,b}`, `{a..c}`, nested) ─────────────────
+
+function findMatchingBraceMeta(chars, openIdx) {
+  let depth = 0;
+  for (let i = openIdx; i < chars.length; i++) {
+    if (chars[i].braceMeta === "{") depth++;
+    else if (chars[i].braceMeta === "}") {
+      depth--;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+function splitTopLevelBraceCommas(innerChars) {
+  /** @type {GlobChar[][]} */
+  const parts = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < innerChars.length; i++) {
+    const m = innerChars[i].braceMeta;
+    if (m === "{") depth++;
+    else if (m === "}") depth--;
+    else if (m === "," && depth === 0) {
+      parts.push(innerChars.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(innerChars.slice(start));
+  return parts;
+}
+
+function parseBraceSequence(innerChars) {
+  if (innerChars.length < 4) return null;
+  for (let i = 0; i < innerChars.length; i++) {
+    if (innerChars[i].quoted) return null;
+  }
+  const text = innerChars.map((c) => c.ch).join("");
+  const parts = text.split("..");
+  if (parts.length !== 2 && parts.length !== 3) return null;
+  const [startStr, endStr, stepStr] = parts;
+  if (stepStr !== undefined && !/^-?\d+$/.test(stepStr)) return null;
+
+  const rawStep = stepStr !== undefined ? Math.abs(parseInt(stepStr, 10)) : 1;
+  const step = rawStep === 0 ? 1 : rawStep;
+
+  // Integer sequence: `{1..5}`, `{01..05}`, `{5..1..2}`
+  if (/^-?\d+$/.test(startStr) && /^-?\d+$/.test(endStr)) {
+    const start = parseInt(startStr, 10);
+    const end = parseInt(endStr, 10);
+    const padWidth =
+      ((startStr.startsWith("0") && startStr.length > 1) ||
+        (startStr.startsWith("-0") && startStr.length > 2) ||
+        (endStr.startsWith("0") && endStr.length > 1) ||
+        (endStr.startsWith("-0") && endStr.length > 2))
+        ? Math.max(startStr.length, endStr.length)
+        : 0;
+    const delta = start <= end ? step : -step;
+    const total = Math.floor(Math.abs(end - start) / step) + 1;
+    const overflow = total > MAX_BRACE_EXPANSIONS;
+    const limit = Math.min(total, MAX_BRACE_EXPANSIONS);
+    /** @type {GlobChar[][]} */
+    const variants = [];
+    for (let k = 0; k < limit; k++) {
+      const num = start + k * delta;
+      let s = String(num);
+      if (padWidth > 0) {
+        if (num < 0) s = "-" + String(Math.abs(num)).padStart(padWidth - 1, "0");
+        else s = s.padStart(padWidth, "0");
+      }
+      variants.push(stringToGlobChars(s));
+    }
+    return { variants, overflow };
+  }
+
+  // Single ASCII letter sequence: `{a..e}`, `{r..t}`, `{Z..A..2}`
+  if (
+    startStr.length === 1 &&
+    endStr.length === 1 &&
+    isAsciiLetter(startStr[0]) &&
+    isAsciiLetter(endStr[0])
+  ) {
+    const startCode = startStr.charCodeAt(0);
+    const endCode = endStr.charCodeAt(0);
+    const delta = startCode <= endCode ? step : -step;
+    const total = Math.floor(Math.abs(endCode - startCode) / step) + 1;
+    const overflow = total > MAX_BRACE_EXPANSIONS;
+    const limit = Math.min(total, MAX_BRACE_EXPANSIONS);
+    /** @type {GlobChar[][]} */
+    const variants = [];
+    for (let k = 0; k < limit; k++) {
+      variants.push([{ ch: String.fromCharCode(startCode + k * delta), quoted: false }]);
+    }
+    return { variants, overflow };
+  }
+
+  return null;
+}
+
+/**
+ * Expand unquoted Bash brace expressions (`{a,b}`, `{a..c}`, `{1..5}`, nested) within a
+ * tokenized word while preserving per-character quote flags. Bounded by `MAX_BRACE_EXPANSIONS`
+ * and `MAX_BRACE_DEPTH`; reports `overflow: true` so security guards fail closed.
+ *
+ * @param {GlobChar[]} chars
+ * @param {number} [depth]
+ * @returns {{ variants: GlobChar[][], overflow: boolean }}
+ */
+function expandBraceWord(chars, depth = 0) {
+  let openIdx = -1;
+  let closeIdx = -1;
+  /** @type {GlobChar[][] | null} */
+  let commaBranches = null;
+  /** @type {{ variants: GlobChar[][], overflow: boolean } | null} */
+  let seqRes = null;
+
+  for (let i = 0; i < chars.length; i++) {
+    if (chars[i].braceMeta !== "{") continue;
+    const cIdx = findMatchingBraceMeta(chars, i);
+    if (cIdx === -1) continue;
+    const inner = chars.slice(i + 1, cIdx);
+    const branches = splitTopLevelBraceCommas(inner);
+    if (branches.length >= 2) {
+      openIdx = i;
+      closeIdx = cIdx;
+      commaBranches = branches;
+      break;
+    }
+    const seq = parseBraceSequence(inner);
+    if (seq) {
+      openIdx = i;
+      closeIdx = cIdx;
+      seqRes = seq;
+      break;
+    }
+  }
+
+  if (openIdx === -1) {
+    return { variants: [chars], overflow: false };
+  }
+  if (depth >= MAX_BRACE_DEPTH) {
+    return { variants: [chars], overflow: true };
+  }
+
+  const prefix = chars.slice(0, openIdx);
+  const suffix = chars.slice(closeIdx + 1);
+  let overflow = false;
+  /** @type {GlobChar[][]} */
+  const middleVariants = [];
+
+  if (commaBranches) {
+    for (const branch of commaBranches) {
+      const sub = expandBraceWord(branch, depth + 1);
+      if (sub.overflow) overflow = true;
+      for (const v of sub.variants) {
+        if (middleVariants.length >= MAX_BRACE_EXPANSIONS) {
+          overflow = true;
+          break;
+        }
+        middleVariants.push(v);
+      }
+      if (middleVariants.length >= MAX_BRACE_EXPANSIONS) break;
+    }
+  } else if (seqRes) {
+    if (seqRes.overflow) overflow = true;
+    middleVariants.push(...seqRes.variants);
+  }
+
+  const suffixRes = expandBraceWord(suffix, depth);
+  if (suffixRes.overflow) overflow = true;
+
+  /** @type {GlobChar[][]} */
+  const out = [];
+  for (const mid of middleVariants) {
+    for (const suf of suffixRes.variants) {
+      if (out.length >= MAX_BRACE_EXPANSIONS) {
+        overflow = true;
+        return { variants: out, overflow };
+      }
+      out.push([...prefix, ...mid, ...suf]);
+    }
+  }
+  return { variants: out.length > 0 ? out : [chars], overflow };
+}
+
 /**
  * Single-pass linear-time POSIX shell tokenizer.
  * Produces raw tokens including operators so `parseShellCommands` can track segments,
  * redirections, variable assignments, and subshells accurately.
+ * Supports ANSI-C quoting (`$'...'`), locale quoting (`$"..."`), brace expansion
+ * (`{a,b}`, `{a..c}`), quoted parameter defaults (`${VAR:-"val"}`), and process
+ * substitutions (`<(...)`, `>(...)`).
  *
  * @param {string} command
  * @param {Map<string, string>} [vars]
@@ -1395,6 +2134,7 @@ export function tokenizeShell(command, vars = seedShellVars(), taintedVars = new
   /** @type {Token[]} */
   const tokens = [];
   let i = 0;
+  let nextBraceGroupId = 1;
 
   while (i < src.length) {
     const ch = src[i];
@@ -1461,14 +2201,34 @@ export function tokenizeShell(command, vars = seedShellVars(), taintedVars = new
       continue;
     }
 
-    // Optional fd digit prefix immediately before `<` or `>` (e.g. `2>`, `1>>`)
+    // Process substitution `<(...)` and `>(...)`
+    if ((ch === "<" || ch === ">") && src[i + 1] === "(") {
+      const sub = readDollarParen(src, i + 2);
+      const kind = ch === "<" ? "<(" : ">(";
+      const raw = src.slice(i, sub.nextIndex);
+      tokens.push({
+        value: raw,
+        raw,
+        globChars: stringToGlobChars(raw).map((g) => ({ ...g, quoted: true })),
+        hasUnquotedGlob: false,
+        hasCommandSubst: true,
+        hasIndirectVar: false,
+        isProcSubst: kind,
+        substitutions: [sub.inner],
+        usedVars: [],
+      });
+      i = sub.nextIndex;
+      continue;
+    }
+
+    // Optional fd digit prefix immediately before `<` or `>` (e.g. `2>`, `1>>`, `0<`)
     if (isAsciiDigit(ch) && (src[i + 1] === ">" || src[i + 1] === "<")) {
       const redirStart = i;
       i++;
       let op = src[i];
       const rem3 = src.slice(i, i + 3);
       const rem2 = src.slice(i, i + 2);
-      if (rem3 === "<<<") op = "<<<";
+      if (rem3 === "<<<" || rem3 === "<<-") op = rem3;
       else if (rem2 === ">>" || rem2 === ">|" || rem2 === "<>" || rem2 === "<<") op = rem2;
       i += op.length;
       const raw = src.slice(redirStart, i);
@@ -1491,7 +2251,7 @@ export function tokenizeShell(command, vars = seedShellVars(), taintedVars = new
       let op = ch;
       const rem3 = src.slice(i, i + 3);
       const rem2 = src.slice(i, i + 2);
-      if (rem3 === "<<<") op = "<<<";
+      if (rem3 === "<<<" || rem3 === "<<-") op = rem3;
       else if (rem2 === ">>" || rem2 === ">|" || rem2 === "<>" || rem2 === "<<") op = rem2;
       tokens.push({
         value: op,
@@ -1509,7 +2269,8 @@ export function tokenizeShell(command, vars = seedShellVars(), taintedVars = new
       continue;
     }
 
-    // Word token (supports intra-word quote concatenation, escapes, vars, substitutions)
+    // Word token (supports intra-word quote concatenation, ANSI-C/locale quoting,
+    // escapes, vars, quoted parameter defaults, substitutions, and brace expansion)
     const wordStart = i;
     let value = "";
     /** @type {GlobChar[]} */
@@ -1517,17 +2278,35 @@ export function tokenizeShell(command, vars = seedShellVars(), taintedVars = new
     let hasUnquotedGlob = false;
     let hasCommandSubst = false;
     let hasIndirectVar = false;
+    let hasBraceMeta = false;
     /** @type {string[]} */
     const substitutions = [];
     /** @type {string[]} */
     const usedVars = [];
 
-    const appendText = (text, quoted) => {
+    const appendText = (text, quoted, markBrace = false) => {
       value += text;
       for (let k = 0; k < text.length; k++) {
         const c = text[k];
-        globChars.push({ ch: c, quoted });
+        /** @type {GlobChar} */
+        const gc = { ch: c, quoted };
+        if (markBrace && !quoted && (c === "{" || c === "," || c === "}")) {
+          gc.braceMeta = c;
+          hasBraceMeta = true;
+        }
+        globChars.push(gc);
         if (!quoted && (c === "*" || c === "?" || c === "[")) {
+          hasUnquotedGlob = true;
+        }
+      }
+    };
+
+    const appendGlobChars = (gcs) => {
+      for (let k = 0; k < gcs.length; k++) {
+        const gc = gcs[k];
+        value += gc.ch;
+        globChars.push({ ch: gc.ch, quoted: gc.quoted });
+        if (!gc.quoted && (gc.ch === "*" || gc.ch === "?" || gc.ch === "[")) {
           hasUnquotedGlob = true;
         }
       }
@@ -1553,6 +2332,20 @@ export function tokenizeShell(command, vars = seedShellVars(), taintedVars = new
       if (c === "\\" && i + 1 < src.length) {
         appendText(src[i + 1], true);
         i += 2;
+        continue;
+      }
+
+      // ANSI-C quoting `$'...'`
+      if (c === "$" && src[i + 1] === "'") {
+        const ansi = readAnsiCQuote(src, i + 2);
+        appendText(ansi.decoded, true);
+        i = ansi.nextIndex;
+        continue;
+      }
+
+      // Locale quoting `$"..."` (equivalent to double-quoted string)
+      if (c === "$" && src[i + 1] === '"') {
+        i += 1;
         continue;
       }
 
@@ -1609,9 +2402,11 @@ export function tokenizeShell(command, vars = seedShellVars(), taintedVars = new
             continue;
           }
           if (dc === "$") {
-            const v = readDollarVar(src, i, vars, taintedVars);
+            const v = readDollarVar(src, i, vars, taintedVars, true, 0);
             if (v) {
               if (v.name) usedVars.push(v.name);
+              if (v.usedVars) usedVars.push(...v.usedVars);
+              if (v.substitutions) substitutions.push(...v.substitutions);
               if (v.indirect) hasIndirectVar = true;
               if (v.tainted) hasCommandSubst = true;
               appendText(v.expanded, true);
@@ -1648,26 +2443,54 @@ export function tokenizeShell(command, vars = seedShellVars(), taintedVars = new
 
       // Unquoted variable expansion `$VAR` / `${VAR}`
       if (c === "$") {
-        const v = readDollarVar(src, i, vars, taintedVars);
+        const v = readDollarVar(src, i, vars, taintedVars, false, 0);
         if (v) {
           if (v.name) usedVars.push(v.name);
+          if (v.usedVars) usedVars.push(...v.usedVars);
+          if (v.substitutions) substitutions.push(...v.substitutions);
           if (v.indirect) hasIndirectVar = true;
           if (v.tainted) hasCommandSubst = true;
-          appendText(v.expanded, false);
+          if (v.globChars) appendGlobChars(v.globChars);
+          else appendText(v.expanded, false);
           i = v.nextIndex;
           continue;
         }
       }
 
-      appendText(c, false);
+      appendText(c, false, true);
       i++;
     }
 
     const raw = src.slice(wordStart, i);
+    if (hasBraceMeta) {
+      const exp = expandBraceWord(globChars);
+      if (exp.variants.length > 1 || exp.overflow) {
+        const groupId = nextBraceGroupId++;
+        for (const variant of exp.variants) {
+          const vVal = variant.map((g) => g.ch).join("");
+          const vGlobChars = variant.map((g) => ({ ch: g.ch, quoted: g.quoted }));
+          const vHasGlob = vGlobChars.some((g) => !g.quoted && (g.ch === "*" || g.ch === "?" || g.ch === "["));
+          tokens.push({
+            value: vVal,
+            raw,
+            globChars: vGlobChars,
+            hasUnquotedGlob: vHasGlob,
+            hasCommandSubst,
+            hasIndirectVar,
+            hasBraceOverflow: exp.overflow,
+            braceGroupId: groupId,
+            substitutions: [...substitutions],
+            usedVars: [...usedVars],
+          });
+        }
+        continue;
+      }
+    }
+
     tokens.push({
       value,
       raw,
-      globChars,
+      globChars: globChars.map((g) => ({ ch: g.ch, quoted: g.quoted })),
       hasUnquotedGlob,
       hasCommandSubst,
       hasIndirectVar,
@@ -1736,9 +2559,13 @@ function isOutputRedirOp(op) {
   return op === ">" || op === ">>" || op === ">|" || op === "<>" || op === "&>" || op === "&>>";
 }
 
+function isInputRedirOp(op) {
+  return op === "<" || op === "<<" || op === "<<-" || op === "<<<" || op === "<>";
+}
+
 /**
  * Parse a Bash command string into structured segments while tracking variable assignments
- * (including `export`/`declare`/`local`/`+=` and `HOME`/`TMPDIR`/`ROLEOS_STATE_KEY_DIR`)
+ * (including `export`/`declare`/`local`/`+=`, `unset`, and `HOME`/`TMPDIR`/`ROLEOS_STATE_KEY_DIR`)
  * and subshell boundaries.
  *
  * @param {string} command
@@ -1782,6 +2609,15 @@ export function parseShellCommands(command, initialVars = null, initialTainted =
       i++;
       continue;
     }
+    if (quote === "$'") {
+      if (ch === "\\" && i + 1 < src.length) {
+        i += 2;
+        continue;
+      }
+      if (ch === "'") quote = "";
+      i++;
+      continue;
+    }
     if (ch === "\\" && i + 1 < src.length) {
       i += 2;
       continue;
@@ -1798,12 +2634,27 @@ export function parseShellCommands(command, initialVars = null, initialTainted =
       i++;
       continue;
     }
+    if (ch === "$" && src[i + 1] === "'") {
+      quote = "$'";
+      i += 2;
+      continue;
+    }
+    if (ch === "$" && src[i + 1] === '"') {
+      quote = '"';
+      i += 2;
+      continue;
+    }
     if (ch === "'" || ch === '"') {
       quote = ch;
       i++;
       continue;
     }
-    if (ch === "$" && src[i + 1] === "(") {
+    if (ch === "$" && src[i + 1] === "{") {
+      const closeIdx = findClosingParamBrace(src, i + 2);
+      i = closeIdx < src.length ? closeIdx + 1 : src.length;
+      continue;
+    }
+    if ((ch === "$" || ch === "<" || ch === ">") && src[i + 1] === "(") {
       i = readDollarParen(src, i + 2).nextIndex;
       continue;
     }
@@ -1883,22 +2734,41 @@ export function parseShellCommands(command, initialVars = null, initialTainted =
     const tokens = splitUnquotedVarTokens(tokenizeShell(chunk.text, activeVars, activeTainted));
     /** @type {Token[]} */
     const redirTargets = [];
+    /** @type {Array<{ op: string, token: Token | null }>} */
+    const redirInTargets = [];
     let hasRedirOut = false;
+    let hasRedirIn = false;
     /** @type {Token[]} */
     const wordTokens = [];
 
     for (let ti = 0; ti < tokens.length; ti++) {
       const tok = tokens[ti];
       if (tok.isOperator) {
-        if (isOutputRedirOp(tok.op)) {
-          hasRedirOut = true;
+        const isOut = isOutputRedirOp(tok.op);
+        const isIn = isInputRedirOp(tok.op);
+        if (isOut || isIn) {
+          if (isOut) hasRedirOut = true;
+          if (isIn) hasRedirIn = true;
           const nextTok = tokens[ti + 1];
           if (nextTok && !nextTok.isOperator) {
-            redirTargets.push(nextTok);
+            const grp = nextTok.braceGroupId;
+            let endTi = ti + 1;
+            if (isOut) redirTargets.push(nextTok);
+            if (isIn) redirInTargets.push({ op: tok.op || "<", token: nextTok });
+            while (grp && endTi + 1 < tokens.length && tokens[endTi + 1].braceGroupId === grp) {
+              endTi++;
+              if (isOut) redirTargets.push(tokens[endTi]);
+              if (isIn) redirInTargets.push({ op: tok.op || "<", token: tokens[endTi] });
+            }
+            ti = endTi;
+          } else if (isIn) {
+            redirInTargets.push({ op: tok.op || "<", token: null });
           }
         }
         continue;
       }
+      if (tok.isProcSubst === "<(") hasRedirIn = true;
+      if (tok.isProcSubst === ">(") hasRedirOut = true;
       wordTokens.push(tok);
     }
 
@@ -1938,12 +2808,23 @@ export function parseShellCommands(command, initialVars = null, initialTainted =
     }
 
     const commandTokens = wordTokens.slice(cmdIdx);
+    if (commandTokens.length >= 2 && commandTokens[0].value === "unset") {
+      for (let ui = 1; ui < commandTokens.length; ui++) {
+        const vname = commandTokens[ui].value;
+        if (!vname.startsWith("-")) {
+          activeVars.delete(vname);
+          activeTainted.delete(vname);
+        }
+      }
+    }
     segments.push({
       tokens,
       assignments,
       commandTokens,
       redirTargets,
+      redirInTargets,
       hasRedirOut,
+      hasRedirIn,
       subshellDepth: chunk.depth,
       varsSnapshot: new Map(activeVars),
       taintedSnapshot: new Set(activeTainted),
@@ -1967,17 +2848,19 @@ function commandBasename(raw) {
 
 /**
  * Strip leading wrapper commands (`env`, `command`, `builtin`, `exec`, `nohup`, `sudo`,
- * `timeout <dur>`, `xargs`) and inline env assignments to find the effective executable.
+ * `timeout <dur>`) and inline env assignments to find the effective executable.
  *
  * @param {Token[]} commandTokens
- * @returns {{ bin: string, binToken: Token | null, args: Token[] }}
+ * @returns {{ bin: string, binToken: Token | null, args: Token[], hadWrapper: boolean }}
  */
 function unwrapCommandTokens(commandTokens) {
   let idx = 0;
+  let hadWrapper = false;
   while (idx < commandTokens.length) {
     const tok = commandTokens[idx];
     const base = commandBasename(tok.value);
     if (COMMAND_PREFIX_WRAPPERS.has(base)) {
+      hadWrapper = true;
       idx++;
       // Skip wrapper flags & inline assignments
       while (idx < commandTokens.length) {
@@ -1994,8 +2877,7 @@ function unwrapCommandTokens(commandTokens) {
           // Flags that consume a separate argument (common ones)
           if ((base === "env" && (w === "-u" || w === "-C" || w === "-S")) ||
               (base === "sudo" && (w === "-u" || w === "-g" || w === "-C" || w === "-D")) ||
-              (base === "timeout" && (w === "-k" || w === "-s")) ||
-              (base === "xargs" && (w === "-I" || w === "-n" || w === "-L" || w === "-P" || w === "-d"))) {
+              (base === "timeout" && (w === "-k" || w === "-s"))) {
             idx += 2;
           } else {
             idx++;
@@ -2014,12 +2896,13 @@ function unwrapCommandTokens(commandTokens) {
   }
 
   if (idx >= commandTokens.length) {
-    return { bin: "", binToken: null, args: [] };
+    return { bin: "", binToken: null, args: [], hadWrapper };
   }
   return {
     bin: commandBasename(commandTokens[idx].value),
     binToken: commandTokens[idx],
     args: commandTokens.slice(idx + 1),
+    hadWrapper,
   };
 }
 
@@ -2067,8 +2950,8 @@ function isSegmentWrite(seg, bin, binToken, args) {
   if (seg.hasRedirOut) return true;
   if (WRITE_COMMANDS.has(bin)) return true;
 
-  // Dynamic/obfuscated command word (e.g. `$(echo rm) .claude/settings.json` or `${!cmd} ...`)
-  if (binToken && (binToken.hasCommandSubst || binToken.hasIndirectVar)) {
+  // Dynamic/obfuscated command word (e.g. `$(echo rm) .claude/settings.json`, `${!cmd} ...`, or brace overflow)
+  if (binToken && (binToken.hasCommandSubst || binToken.hasIndirectVar || binToken.hasBraceOverflow)) {
     return true;
   }
 
@@ -2130,21 +3013,524 @@ function isSegmentWrite(seg, bin, binToken, args) {
 }
 
 function getShellWrapperScripts(bin, args) {
+  /** @type {Array<{ script: string, positionalVars: Map<string, string> | null }>} */
   const scripts = [];
   if (bin === "eval") {
-    if (args.length > 0) scripts.push(args.map((a) => a.value).join(" "));
+    if (args.length > 0) scripts.push({ script: args.map((a) => a.value).join(" "), positionalVars: null });
     return scripts;
   }
   if (SHELL_WRAPPERS.has(bin)) {
     for (let i = 0; i < args.length; i++) {
-      const low = args[i].value.toLowerCase();
+      const val = args[i].value;
+      const low = val.toLowerCase();
+      if (val === "--") break;
+      if (val === "-o" || val === "+o") {
+        i++;
+        continue;
+      }
       if (low === "-command" || (low.startsWith("-") && !low.startsWith("--") && low.includes("c"))) {
-        if (i + 1 < args.length) scripts.push(args[i + 1].value);
+        if (i + 1 < args.length) {
+          /** @type {Map<string, string> | null} */
+          let posVars = null;
+          if (i + 2 < args.length) {
+            posVars = new Map();
+            posVars.set("0", args[i + 2].value);
+            const restArgs = args.slice(i + 3).map((a) => a.value);
+            for (let k = 0; k < restArgs.length && k < 9; k++) {
+              posVars.set(String(k + 1), restArgs[k]);
+            }
+            if (restArgs.length > 0) {
+              const joined = restArgs.join(" ");
+              posVars.set("@", joined);
+              posVars.set("*", joined);
+            }
+          }
+          scripts.push({ script: args[i + 1].value, positionalVars: posVars });
+        }
         break;
       }
+      if (!val.startsWith("-")) break;
     }
   }
   return scripts;
+}
+
+/**
+ * Detect shells receiving commands from stdin (`... | sh`, `sh -s`, `bash < script`,
+ * `bash <<< "..."`, `sh <<EOF`, `sh /dev/stdin`, `sh -`, `bash <(cmd)`, or bare `sh`/`bash`
+ * with no script file).
+ */
+function isStdinFedShell(seg, bin, args) {
+  if (!SHELL_WRAPPERS.has(bin)) return false;
+
+  let sawDashC = false;
+  let sawDashCArg = false;
+  let sawDashS = false;
+  let sawVersionOrHelp = false;
+  /** @type {string | null} */
+  let scriptOperand = null;
+
+  for (let i = 0; i < args.length; i++) {
+    const val = args[i].value;
+    const low = val.toLowerCase();
+    if (val === "--") {
+      if (i + 1 < args.length) scriptOperand = args[i + 1].value;
+      break;
+    }
+    if (val === "-") {
+      sawDashS = true;
+      break;
+    }
+    if (low === "--version" || low === "--help") {
+      sawVersionOrHelp = true;
+      continue;
+    }
+    if (val === "-o" || val === "+o" || low === "--rcfile" || low === "--init-file") {
+      i++;
+      continue;
+    }
+    if (low === "-command" || (low.startsWith("-") && !low.startsWith("--") && low.includes("c"))) {
+      sawDashC = true;
+      sawDashCArg = i + 1 < args.length;
+      break;
+    }
+    if (low.startsWith("-") && !low.startsWith("--") && low.includes("s")) {
+      sawDashS = true;
+      continue;
+    }
+    if (val.startsWith("-") || val.startsWith("+")) continue;
+    scriptOperand = val;
+    break;
+  }
+
+  if (sawDashC) {
+    // Missing argument after `-c` fails closed; valid `-c <script>` is analyzed recursively.
+    return !sawDashCArg;
+  }
+  if (sawDashS) return true;
+  if (seg.opBefore === "|" || seg.opBefore === "|&") return true;
+  if (seg.hasRedirIn) return true;
+  if (scriptOperand) {
+    const normOp = scriptOperand.replace(/\\/g, "/").toLowerCase();
+    if (normOp === "/dev/stdin" || normOp === "/dev/fd/0" || normOp === "/proc/self/fd/0") {
+      return true;
+    }
+    return false;
+  }
+  return !sawVersionOrHelp;
+}
+
+function makeSyntheticToken(value) {
+  return {
+    value,
+    raw: value,
+    globChars: stringToGlobChars(value),
+    hasUnquotedGlob: hasRawGlobChars(value),
+    hasCommandSubst: false,
+    hasIndirectVar: false,
+    substitutions: [],
+    usedVars: [],
+  };
+}
+
+function decodeEchoPrintfEscapes(str) {
+  let out = "";
+  for (let i = 0; i < str.length; i++) {
+    if (str[i] === "\\" && i + 1 < str.length) {
+      const nxt = str[i + 1];
+      if (nxt === "n") { out += "\n"; i++; continue; }
+      if (nxt === "r") { out += "\r"; i++; continue; }
+      if (nxt === "t") { out += "\t"; i++; continue; }
+      if (nxt === "0") { out += "\0"; i++; continue; }
+      if (nxt === "\\") { out += "\\"; i++; continue; }
+      if (nxt === "x" && i + 2 < str.length && isHexDigit(str[i + 2])) {
+        let j = i + 2;
+        while (j < str.length && j < i + 4 && isHexDigit(str[j])) j++;
+        out += String.fromCharCode(parseInt(str.slice(i + 2, j), 16));
+        i = j - 1;
+        continue;
+      }
+    }
+    out += str[i];
+  }
+  return out;
+}
+
+function renderStaticProducerText(seg) {
+  const { bin, args } = unwrapCommandTokens(seg.commandTokens);
+  if (seg.opBefore === "|" || seg.opBefore === "|&" || seg.hasRedirIn) {
+    return { opaque: true, text: "" };
+  }
+  if (args.some((a) => a.hasCommandSubst || a.hasIndirectVar || a.hasBraceOverflow)) {
+    return { opaque: true, text: "" };
+  }
+  if (bin === "echo") {
+    let idx = 0;
+    let interpretEscapes = false;
+    while (idx < args.length) {
+      const v = args[idx].value;
+      if (/^-[neE]+$/.test(v)) {
+        if (v.includes("e")) interpretEscapes = true;
+        if (v.includes("E")) interpretEscapes = false;
+        idx++;
+        continue;
+      }
+      break;
+    }
+    const raw = args.slice(idx).map((a) => a.value).join(" ");
+    return { opaque: false, text: interpretEscapes ? decodeEchoPrintfEscapes(raw) : raw };
+  }
+  if (bin === "printf") {
+    if (args.length === 0) return { opaque: false, text: "" };
+    const fmt = args[0].value;
+    const rest = args.slice(1).map((a) => a.value);
+    if (rest.length === 0) {
+      return { opaque: false, text: decodeEchoPrintfEscapes(fmt) };
+    }
+    // Expand simple `%s` / `%b` placeholders repeatedly across args (matching POSIX printf).
+    let out = "";
+    let argIdx = 0;
+    let guard = 0;
+    do {
+      let consumed = false;
+      for (let i = 0; i < fmt.length; i++) {
+        if (fmt[i] === "%" && i + 1 < fmt.length) {
+          const spec = fmt[i + 1];
+          if (spec === "%") { out += "%"; i++; continue; }
+          if (spec === "s" || spec === "b") {
+            const val = argIdx < rest.length ? rest[argIdx++] : "";
+            out += spec === "b" ? decodeEchoPrintfEscapes(val) : val;
+            consumed = true;
+            i++;
+            continue;
+          }
+          // Unsupported printf format specifier -> fail closed as opaque.
+          return { opaque: true, text: "" };
+        }
+        if (fmt[i] === "\\" && i + 1 < fmt.length) {
+          out += decodeEchoPrintfEscapes(fmt.slice(i, i + 4)).slice(0, 1);
+          if (fmt[i + 1] === "x") {
+            let j = i + 2;
+            while (j < fmt.length && j < i + 4 && isHexDigit(fmt[j])) j++;
+            i = j - 1;
+          } else {
+            i++;
+          }
+          continue;
+        }
+        out += fmt[i];
+      }
+      if (!consumed) break;
+      guard++;
+    } while (argIdx < rest.length && guard < 64);
+    return { opaque: false, text: out };
+  }
+  return { opaque: true, text: "" };
+}
+
+/**
+ * Parse `xargs [options] [command [initial-args...]]`.
+ *
+ * @param {Token[]} args
+ */
+function parseXargsArgs(args) {
+  /** @type {string | null} */
+  let replaceStr = null;
+  /** @type {string | null} */
+  let argFile = null;
+  /** @type {string | null} */
+  let delimiter = null;
+  let nulDelimited = false;
+
+  const VALUE_SHORT = new Set(["-I", "-J", "-L", "-n", "-P", "-s", "-d", "-E", "-a"]);
+  const VALUE_LONG = new Set([
+    "--arg-file",
+    "--delimiter",
+    "--eof",
+    "--max-args",
+    "--max-lines",
+    "--max-procs",
+    "--max-chars",
+    "--replace",
+    "--process-slot-var",
+  ]);
+
+  let i = 0;
+  while (i < args.length) {
+    const v = args[i].value;
+    if (v === "--") {
+      i++;
+      break;
+    }
+    if (!v.startsWith("-") || v === "-") break;
+
+    if (v === "-0" || v === "--null") {
+      nulDelimited = true;
+      i++;
+      continue;
+    }
+    if (v === "-i") {
+      replaceStr = "{}";
+      i++;
+      continue;
+    }
+    if (v.startsWith("-i") && v.length > 2) {
+      replaceStr = v.slice(2);
+      i++;
+      continue;
+    }
+    if (v.startsWith("-I")) {
+      if (v.length > 2) {
+        replaceStr = v.slice(2);
+        i++;
+      } else {
+        replaceStr = i + 1 < args.length ? args[i + 1].value : "{}";
+        i += 2;
+      }
+      continue;
+    }
+    if (v.startsWith("-a")) {
+      if (v.length > 2) {
+        argFile = v.slice(2);
+        i++;
+      } else {
+        argFile = i + 1 < args.length ? args[i + 1].value : "";
+        i += 2;
+      }
+      continue;
+    }
+    if (v.startsWith("-d")) {
+      if (v.length > 2) {
+        delimiter = decodeEchoPrintfEscapes(v.slice(2));
+        i++;
+      } else {
+        delimiter = i + 1 < args.length ? decodeEchoPrintfEscapes(args[i + 1].value) : "\n";
+        i += 2;
+      }
+      continue;
+    }
+    if (VALUE_SHORT.has(v)) {
+      i += 2;
+      continue;
+    }
+    if (v.length > 2 && VALUE_SHORT.has(v.slice(0, 2))) {
+      i++;
+      continue;
+    }
+    if (v.startsWith("--replace=")) {
+      replaceStr = v.slice("--replace=".length) || "{}";
+      i++;
+      continue;
+    }
+    if (v === "--replace") {
+      replaceStr = "{}";
+      i++;
+      continue;
+    }
+    if (v.startsWith("--arg-file=")) {
+      argFile = v.slice("--arg-file=".length);
+      i++;
+      continue;
+    }
+    if (v.startsWith("--delimiter=")) {
+      delimiter = decodeEchoPrintfEscapes(v.slice("--delimiter=".length));
+      i++;
+      continue;
+    }
+    if (VALUE_LONG.has(v)) {
+      i += 2;
+      continue;
+    }
+    i++;
+  }
+
+  return {
+    replaceStr,
+    argFile,
+    delimiter,
+    nulDelimited,
+    subTokens: args.slice(i),
+  };
+}
+
+function extractUpstreamPipeValues(segments, segIdx, seg, xargsInfo) {
+  if (xargsInfo.argFile !== null || seg.hasRedirIn) {
+    return { opaque: true, values: [], lines: [] };
+  }
+  const hasPipe = seg.opBefore === "|" || seg.opBefore === "|&";
+  if (!hasPipe) {
+    // Bare `xargs <cmd>` with no pipe reads stdin -> treat as opaque when a command is given.
+    return { opaque: xargsInfo.subTokens.length > 0, values: [], lines: [] };
+  }
+  const prevSeg = segIdx > 0 ? segments[segIdx - 1] : null;
+  if (!prevSeg) {
+    return { opaque: true, values: [], lines: [] };
+  }
+  const rendered = renderStaticProducerText(prevSeg);
+  if (rendered.opaque) {
+    return { opaque: true, values: [], lines: [] };
+  }
+  const sep = xargsInfo.nulDelimited ? "\0" : xargsInfo.delimiter;
+  if (sep) {
+    const parts = rendered.text.split(sep).filter((p) => p.length > 0);
+    return { opaque: false, values: parts, lines: parts };
+  }
+  const lines = rendered.text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const values = rendered.text.split(/[\s\0]+/).filter(Boolean);
+  return { opaque: false, values, lines };
+}
+
+function buildXargsSyntheticTokenLists(xargsInfo, upstream) {
+  if (xargsInfo.subTokens.length === 0) return [];
+  if (xargsInfo.replaceStr) {
+    const items = upstream.lines.length > 0 ? upstream.lines : upstream.values;
+    if (items.length === 0) return [xargsInfo.subTokens];
+    return items.map((item) =>
+      xargsInfo.subTokens.map((tok) => {
+        if (!tok.value.includes(xargsInfo.replaceStr)) return tok;
+        const replaced = tok.value.split(xargsInfo.replaceStr).join(item);
+        return makeSyntheticToken(replaced);
+      }),
+    );
+  }
+  if (upstream.values.length === 0) return [xargsInfo.subTokens];
+  return [[...xargsInfo.subTokens, ...upstream.values.map(makeSyntheticToken)]];
+}
+
+/**
+ * Parse `find [options] [roots...] [expressions...]`, extracting search roots,
+ * `-delete`, `-fls`/`-fprint`/`-fprint0`/`-fprintf` target files, and `-exec*`/`-ok*` clauses.
+ *
+ * @param {Token[]} args
+ */
+function parseFindArgs(args) {
+  let followSymlinks = false;
+  let i = 0;
+  while (i < args.length) {
+    const v = args[i].value;
+    if (v === "-L") {
+      followSymlinks = true;
+      i++;
+      continue;
+    }
+    if (v === "-H" || v === "-P" || v.startsWith("-O")) {
+      i++;
+      continue;
+    }
+    if (v === "-D") {
+      i += 2;
+      continue;
+    }
+    break;
+  }
+
+  /** @type {Token[]} */
+  const roots = [];
+  while (i < args.length) {
+    const v = args[i].value;
+    if (v.startsWith("-") || v === "(" || v === ")" || v === "!" || v === ",") break;
+    roots.push(args[i]);
+    i++;
+  }
+
+  let hasDelete = false;
+  /** @type {Token[]} */
+  const outputFiles = [];
+  /** @type {Array<{ kind: string, tokens: Token[] }>} */
+  const execClauses = [];
+
+  while (i < args.length) {
+    const v = args[i].value;
+    if (v === "-delete") {
+      hasDelete = true;
+      i++;
+      continue;
+    }
+    if (v === "-fls" || v === "-fprint" || v === "-fprint0") {
+      if (i + 1 < args.length) outputFiles.push(args[i + 1]);
+      i += 2;
+      continue;
+    }
+    if (v === "-fprintf") {
+      if (i + 1 < args.length) outputFiles.push(args[i + 1]);
+      i += 3;
+      continue;
+    }
+    if (v === "-exec" || v === "-execdir" || v === "-ok" || v === "-okdir") {
+      const kind = v;
+      i++;
+      /** @type {Token[]} */
+      const inner = [];
+      while (i < args.length) {
+        const cur = args[i];
+        if (cur.value === ";" || cur.value === "+") {
+          i++;
+          break;
+        }
+        inner.push(cur);
+        i++;
+      }
+      if (inner.length > 0) execClauses.push({ kind, tokens: inner });
+      continue;
+    }
+    i++;
+  }
+
+  return { followSymlinks, roots, hasDelete, outputFiles, execClauses };
+}
+
+function extractRecursiveSearchPaths(bin, args, cmdBase) {
+  if (!RECURSIVE_SEARCH_COMMANDS.has(bin)) return [];
+  if (!ALWAYS_RECURSIVE_SEARCH_COMMANDS.has(bin)) {
+    const hasRecFlag = args.some((a) => {
+      const v = a.value;
+      if (v === "--recursive" || v === "--archive") return true;
+      return v.startsWith("-") && !v.startsWith("--") && (v.includes("r") || v.includes("R") || (bin === "cp" && v.includes("a")));
+    });
+    if (!hasRecFlag) return [];
+  }
+
+  if (bin === "find") {
+    const info = parseFindArgs(args);
+    return info.roots.length > 0 ? info.roots : [makeSyntheticToken(cmdBase)];
+  }
+
+  if (bin === "grep" || bin === "egrep" || bin === "fgrep" || bin === "rg" || bin === "ag" || bin === "ack") {
+    const VALUE_FLAGS = new Set([
+      "-e", "-f", "-m", "-A", "-B", "-C", "-g", "-t", "-T", "-M", "-j", "-d", "-D",
+      "--regexp", "--file", "--glob", "--iglob", "--type", "--type-not", "--max-count",
+      "--exclude", "--exclude-dir", "--include", "--context", "--after-context", "--before-context",
+    ]);
+    let sawExplicitPattern = false;
+    /** @type {Token[]} */
+    const positionals = [];
+    let endOfFlags = false;
+    for (let i = 0; i < args.length; i++) {
+      const v = args[i].value;
+      if (!endOfFlags && v === "--") {
+        endOfFlags = true;
+        continue;
+      }
+      if (!endOfFlags && v.startsWith("-") && v !== "-") {
+        if (v === "-e" || v === "-f" || v === "--regexp" || v === "--file" || v.startsWith("--regexp=") || v.startsWith("--file=")) {
+          sawExplicitPattern = true;
+        }
+        if (VALUE_FLAGS.has(v)) i++;
+        continue;
+      }
+      positionals.push(args[i]);
+    }
+    const paths = sawExplicitPattern ? positionals : positionals.slice(1);
+    return paths.length > 0 ? paths : [makeSyntheticToken(cmdBase)];
+  }
+
+  if (bin === "fd") {
+    const positionals = args.filter((a) => !a.value.startsWith("-"));
+    const paths = positionals.length >= 2 ? positionals.slice(1) : [];
+    return paths.length > 0 ? paths : [makeSyntheticToken(cmdBase)];
+  }
+
+  return args.filter((a) => !a.value.startsWith("-"));
 }
 
 function isInlineScriptCall(bin, args) {
@@ -2162,6 +3548,13 @@ function isInlineScriptCall(bin, args) {
   return bin === "eval";
 }
 
+function mergeVarsWithPositional(baseVars, posVars) {
+  if (!posVars) return baseVars;
+  const merged = new Map(baseVars);
+  for (const [k, v] of posVars.entries()) merged.set(k, v);
+  return merged;
+}
+
 // ── Bash inspection for state-key & control-file protection ──────────────────
 
 function extractBashStateKeyTarget(cwd, command, depth = 0, initVars = null, initTainted = null) {
@@ -2175,7 +3568,8 @@ function extractBashStateKeyTarget(cwd, command, depth = 0, initVars = null, ini
   const { segments } = parseShellCommands(command, initVars, initTainted);
   let prevDepth = 0;
 
-  for (const seg of segments) {
+  for (let segIdx = 0; segIdx < segments.length; segIdx++) {
+    const seg = segments[segIdx];
     while (seg.subshellDepth > prevDepth) {
       cwdStack.push(segmentCwd);
       prevDepth++;
@@ -2192,6 +3586,7 @@ function extractBashStateKeyTarget(cwd, command, depth = 0, initVars = null, ini
       if (dirArg && dirArg.value !== "-") {
         const expanded = expandTilde(dirArg.value);
         const canonCd = resolveCanonicalPath(expanded, segmentCwd);
+        if (canonCd.loop) return "state-key (symlink hop limit / loop)";
         segmentCwd = canonCd.path || resolve(segmentCwd, expanded);
       }
       // Still block `cd ~/.role-os` or `cd $ROLEOS_STATE_KEY_DIR` directly
@@ -2200,7 +3595,7 @@ function extractBashStateKeyTarget(cwd, command, depth = 0, initVars = null, ini
       continue;
     }
 
-    // Check substitutions (`$(...)`, backticks) recursively
+    // Check substitutions (`$(...)`, backticks, `<(...)`) recursively
     for (const tok of seg.tokens) {
       for (const sub of tok.substitutions) {
         const subHit = extractBashStateKeyTarget(segmentCwd, sub, depth + 1, seg.varsSnapshot, seg.taintedSnapshot);
@@ -2214,10 +3609,24 @@ function extractBashStateKeyTarget(cwd, command, depth = 0, initVars = null, ini
       }
     }
 
-    // Check shell wrappers (`bash -c`, `eval`)
-    for (const script of getShellWrapperScripts(bin, args)) {
-      const innerHit = extractBashStateKeyTarget(segmentCwd, script, depth + 1, seg.varsSnapshot, seg.taintedSnapshot);
+    // Check shell wrappers (`bash -c`, `eval`) and here-strings (`bash <<< ...`)
+    for (const { script, positionalVars } of getShellWrapperScripts(bin, args)) {
+      const innerHit = extractBashStateKeyTarget(
+        segmentCwd,
+        script,
+        depth + 1,
+        mergeVarsWithPositional(seg.varsSnapshot, positionalVars),
+        seg.taintedSnapshot,
+      );
       if (innerHit) return innerHit;
+    }
+    if (SHELL_WRAPPERS.has(bin)) {
+      for (const ri of seg.redirInTargets) {
+        if (ri.op === "<<<" && ri.token) {
+          const hsHit = extractBashStateKeyTarget(segmentCwd, ri.token.value, depth + 1, seg.varsSnapshot, seg.taintedSnapshot);
+          if (hsHit) return hsHit;
+        }
+      }
     }
 
     let cmdBase = segmentCwd;
@@ -2225,8 +3634,45 @@ function extractBashStateKeyTarget(cwd, command, depth = 0, initVars = null, ini
       for (let ai = 0; ai < args.length - 1; ai++) {
         if (args[ai].value === "-C") {
           const gd = expandTilde(args[ai + 1].value);
-          cmdBase = resolveCanonicalPath(gd, segmentCwd).path || resolve(segmentCwd, gd);
+          const canonGit = resolveCanonicalPath(gd, segmentCwd);
+          if (canonGit.loop) return "state-key (symlink hop limit / loop)";
+          cmdBase = canonGit.path || resolve(segmentCwd, gd);
           break;
+        }
+      }
+    }
+
+    // Recursive search/archive commands (`grep -r`, `rg`, `find`, `cp -r`, etc.) must not
+    // search any ancestor directory of a protected state-key directory.
+    for (const pathTok of extractRecursiveSearchPaths(bin, args, cmdBase)) {
+      const ancHit = matchProtectedStateKeyPath(pathTok.value, rootCwd, cmdBase, pathTok, { matchAncestors: true });
+      if (ancHit) return ancHit;
+    }
+
+    // Inspect `find` output files and `-exec*` inner commands for state-key access.
+    if (bin === "find") {
+      const findInfo = parseFindArgs(args);
+      for (const outTok of findInfo.outputFiles) {
+        const outHit = matchProtectedStateKeyPath(outTok.value, rootCwd, cmdBase, outTok);
+        if (outHit) return outHit;
+      }
+      for (const clause of findInfo.execClauses) {
+        const execCmd = clause.tokens.map((t) => JSON.stringify(t.value)).join(" ");
+        const execHit = extractBashStateKeyTarget(cmdBase, execCmd, depth + 1, seg.varsSnapshot, seg.taintedSnapshot);
+        if (execHit) return execHit;
+      }
+    }
+
+    // Inspect cross-pipe `xargs` with static upstream values (e.g. `echo ~/.role-os/state-key | xargs cat`)
+    if (bin === "xargs") {
+      const xargsInfo = parseXargsArgs(args);
+      const upstream = extractUpstreamPipeValues(segments, segIdx, seg, xargsInfo);
+      if (!upstream.opaque) {
+        for (const synthTokens of buildXargsSyntheticTokenLists(xargsInfo, upstream)) {
+          for (const st of synthTokens) {
+            const stHit = matchProtectedStateKeyPath(st.value, rootCwd, cmdBase, st);
+            if (stHit) return stHit;
+          }
         }
       }
     }
@@ -2259,8 +3705,92 @@ function extractBashStateKeyTarget(cwd, command, depth = 0, initVars = null, ini
   return null;
 }
 
+function inspectSyntheticTokensControl(tokens, rootCwd, cmdBase, { onlyManifest = false } = {}, depth, varsSnapshot, taintedSnapshot) {
+  if (depth > MAX_SHELL_DEPTH) {
+    return onlyManifest ? CAPABILITIES_FILE : ".claude/* (max shell nesting depth exceeded)";
+  }
+  const fakeSeg = {
+    tokens,
+    assignments: [],
+    commandTokens: tokens,
+    redirTargets: [],
+    redirInTargets: [],
+    hasRedirOut: false,
+    hasRedirIn: false,
+    subshellDepth: 0,
+    varsSnapshot,
+    taintedSnapshot,
+    opBefore: "",
+    opAfter: "",
+  };
+  const { bin, binToken, args } = unwrapCommandTokens(tokens);
+
+  if (isStdinFedShell(fakeSeg, bin, args)) {
+    return onlyManifest ? CAPABILITIES_FILE : `.claude/* (stdin-fed shell: ${bin})`;
+  }
+  for (const { script, positionalVars } of getShellWrapperScripts(bin, args)) {
+    const innerHit = extractBashControlTarget(
+      cmdBase,
+      script,
+      { onlyManifest },
+      depth + 1,
+      mergeVarsWithPositional(varsSnapshot, positionalVars),
+      taintedSnapshot,
+    );
+    if (innerHit) return innerHit;
+  }
+
+  if (!isSegmentWrite(fakeSeg, bin, binToken, args)) return null;
+
+  const checkToken = (rawVal, tok = null) => {
+    if (!rawVal) return null;
+    if (onlyManifest) return targetsCapabilitiesManifest(rawVal, rootCwd, cmdBase, tok) ? CAPABILITIES_FILE : null;
+    return matchProtectedControlPath(rawVal, rootCwd, { includeDirs: true, baseDir: cmdBase, token: tok });
+  };
+  const inlineScript = isInlineScriptCall(bin, args);
+
+  for (const tok of tokens) {
+    const hit = checkToken(tok.value, tok);
+    if (hit) return hit;
+    if (tok.value.includes("=")) {
+      const rhsHit = checkToken(tok.value.slice(tok.value.indexOf("=") + 1));
+      if (rhsHit) return rhsHit;
+    }
+    if (inlineScript) {
+      for (const subTok of splitSubTokens(tok.value)) {
+        const subHit = checkToken(subTok);
+        if (subHit) return subHit;
+      }
+    }
+  }
+  return null;
+}
+
+function checkRootOverlapsControl(rootVal, rootTok, rootCwd, cmdBase, onlyManifest) {
+  if (onlyManifest) {
+    if (targetsCapabilitiesManifest(rootVal, rootCwd, cmdBase, rootTok)) return CAPABILITIES_FILE;
+    const canon = resolveCanonicalPath(rootVal, cmdBase);
+    if (canon.loop) return CAPABILITIES_FILE;
+    const resolved = canon.path || resolve(cmdBase, rootVal);
+    for (const mp of controlPathCandidates(rootCwd, CAPABILITIES_FILE)) {
+      if (isInsideDir(mp, resolved)) return CAPABILITIES_FILE;
+    }
+    return null;
+  }
+  return matchProtectedControlPath(rootVal, rootCwd, {
+    includeDirs: true,
+    matchAncestors: true,
+    baseDir: cmdBase,
+    token: rootTok,
+  });
+}
+
 function extractBashControlTarget(cwd, command, { onlyManifest = false } = {}, depth = 0, initVars = null, initTainted = null) {
-  if (typeof command !== "string" || !command || depth > MAX_SHELL_DEPTH) return null;
+  if (typeof command !== "string" || !command) return null;
+  // Fail CLOSED when eval / nested-shell / substitution recursion exceeds MAX_SHELL_DEPTH.
+  if (depth > MAX_SHELL_DEPTH) {
+    return onlyManifest ? CAPABILITIES_FILE : ".claude/* (max shell nesting depth exceeded)";
+  }
 
   const rootCwd = cwd ? resolveCanonicalPath(cwd, process.cwd()).path || resolve(cwd) : process.cwd();
   let segmentCwd = rootCwd;
@@ -2278,7 +3808,8 @@ function extractBashControlTarget(cwd, command, { onlyManifest = false } = {}, d
     return matchProtectedControlPath(rawVal, rootCwd, { includeDirs: true, baseDir: base, token: tok });
   };
 
-  for (const seg of segments) {
+  for (let segIdx = 0; segIdx < segments.length; segIdx++) {
+    const seg = segments[segIdx];
     while (seg.subshellDepth > prevDepth) {
       cwdStack.push(segmentCwd);
       prevDepth++;
@@ -2290,7 +3821,7 @@ function extractBashControlTarget(cwd, command, { onlyManifest = false } = {}, d
 
     const { bin, binToken, args } = unwrapCommandTokens(seg.commandTokens);
 
-    // Inspect command substitutions (`$(...)`, backticks) recursively FIRST
+    // Inspect command substitutions (`$(...)`, backticks, `<(...)`, `>(...)`) recursively FIRST
     for (const tok of seg.tokens) {
       for (const sub of tok.substitutions) {
         const subHit = extractBashControlTarget(segmentCwd, sub, { onlyManifest }, depth + 1, seg.varsSnapshot, seg.taintedSnapshot);
@@ -2304,9 +3835,27 @@ function extractBashControlTarget(cwd, command, { onlyManifest = false } = {}, d
       }
     }
 
+    // Check stdin-fed shells (`... | sh`, `sh -s`, `bash < script`, `bash <<< "..."`, bare `sh`)
+    if (isStdinFedShell(seg, bin, args)) {
+      for (const ri of seg.redirInTargets) {
+        if (ri.op === "<<<" && ri.token) {
+          const hsHit = extractBashControlTarget(segmentCwd, ri.token.value, { onlyManifest }, depth + 1, seg.varsSnapshot, seg.taintedSnapshot);
+          if (hsHit) return hsHit;
+        }
+      }
+      return onlyManifest ? CAPABILITIES_FILE : `.claude/* (stdin-fed shell: ${bin})`;
+    }
+
     // Check shell wrappers (`bash -c`, `sh -c`, `eval`, `pwsh -Command`)
-    for (const script of getShellWrapperScripts(bin, args)) {
-      const innerHit = extractBashControlTarget(segmentCwd, script, { onlyManifest }, depth + 1, seg.varsSnapshot, seg.taintedSnapshot);
+    for (const { script, positionalVars } of getShellWrapperScripts(bin, args)) {
+      const innerHit = extractBashControlTarget(
+        segmentCwd,
+        script,
+        { onlyManifest },
+        depth + 1,
+        mergeVarsWithPositional(seg.varsSnapshot, positionalVars),
+        seg.taintedSnapshot,
+      );
       if (innerHit) return innerHit;
     }
 
@@ -2316,6 +3865,7 @@ function extractBashControlTarget(cwd, command, { onlyManifest = false } = {}, d
       if (dirArg && dirArg.value !== "-") {
         const expanded = expandTilde(dirArg.value);
         const canonCd = resolveCanonicalPath(expanded, segmentCwd);
+        if (canonCd.loop) return onlyManifest ? CAPABILITIES_FILE : ".claude/* (symlink loop)";
         segmentCwd = canonCd.path || resolve(segmentCwd, expanded);
       }
       continue;
@@ -2328,20 +3878,114 @@ function extractBashControlTarget(cwd, command, { onlyManifest = false } = {}, d
         if (args[ai].value === "-C") {
           const gitDir = expandTilde(args[ai + 1].value);
           const canonGit = resolveCanonicalPath(gitDir, segmentCwd);
+          if (canonGit.loop) return onlyManifest ? CAPABILITIES_FILE : ".claude/* (symlink loop)";
           cmdBase = canonGit.path || resolve(segmentCwd, gitDir);
           break;
         }
       }
     }
 
+    // Cross-pipe `xargs`: evaluate static piped args AND fail closed on opaque piped inputs
+    // feeding a mutating command, shell/interpreter, or prefix wrapper (`xargs env`).
+    if (bin === "xargs") {
+      const xargsInfo = parseXargsArgs(args);
+      const upstream = extractUpstreamPipeValues(segments, segIdx, seg, xargsInfo);
+      if (!upstream.opaque) {
+        for (const synthTokens of buildXargsSyntheticTokenLists(xargsInfo, upstream)) {
+          const synthHit = inspectSyntheticTokensControl(
+            synthTokens,
+            rootCwd,
+            cmdBase,
+            { onlyManifest },
+            depth + 1,
+            seg.varsSnapshot,
+            seg.taintedSnapshot,
+          );
+          if (synthHit) return synthHit;
+        }
+      } else if (xargsInfo.subTokens.length > 0) {
+        const subUnwrapped = unwrapCommandTokens(xargsInfo.subTokens);
+        const subFakeSeg = { ...seg, commandTokens: xargsInfo.subTokens, hasRedirOut: seg.hasRedirOut };
+        const dynamicSub = Boolean(xargsInfo.replaceStr && subUnwrapped.binToken && subUnwrapped.binToken.value.includes(xargsInfo.replaceStr));
+        const wrapperOnly = subUnwrapped.hadWrapper && !subUnwrapped.bin;
+        const gitNoSubcmd = subUnwrapped.bin === "git" && !subUnwrapped.args.some((a) => !a.value.startsWith("-"));
+        if (
+          dynamicSub ||
+          wrapperOnly ||
+          gitNoSubcmd ||
+          SHELL_WRAPPERS.has(subUnwrapped.bin) ||
+          INLINE_INTERPRETERS.has(subUnwrapped.bin) ||
+          subUnwrapped.bin === "eval" ||
+          isSegmentWrite(subFakeSeg, subUnwrapped.bin, subUnwrapped.binToken, subUnwrapped.args)
+        ) {
+          return onlyManifest ? CAPABILITIES_FILE : `.claude/* (xargs opaque write: ${subUnwrapped.bin || "wrapper"})`;
+        }
+      }
+      // Fall through only if `xargs` itself also had output redirection (e.g. `... | xargs echo > .claude/settings.json`).
+      if (!seg.hasRedirOut) continue;
+    }
+
+    // `find` write/delete/exec predicates (`-delete`, `-fls`, `-fprint*`, `-exec*`, `-ok*`).
+    if (bin === "find") {
+      const findInfo = parseFindArgs(args);
+      for (const outTok of findInfo.outputFiles) {
+        const outHit = checkToken(outTok.value, cmdBase, outTok);
+        if (outHit) return outHit;
+      }
+      const roots = findInfo.roots.length > 0 ? findInfo.roots : [makeSyntheticToken(cmdBase)];
+      if (findInfo.hasDelete) {
+        for (const rootTok of roots) {
+          const overlap = checkRootOverlapsControl(rootTok.value, rootTok, rootCwd, cmdBase, onlyManifest);
+          if (overlap) return overlap;
+        }
+      }
+      for (const clause of findInfo.execClauses) {
+        const directExecHit = inspectSyntheticTokensControl(
+          clause.tokens,
+          rootCwd,
+          cmdBase,
+          { onlyManifest },
+          depth + 1,
+          seg.varsSnapshot,
+          seg.taintedSnapshot,
+        );
+        if (directExecHit) return directExecHit;
+
+        const execUnwrapped = unwrapCommandTokens(clause.tokens);
+        const execFakeSeg = { ...seg, commandTokens: clause.tokens, hasRedirOut: false };
+        const execUsesPlaceholder = clause.tokens.some((t) => t.value.includes("{}"));
+        const execIsShellOrMutating =
+          SHELL_WRAPPERS.has(execUnwrapped.bin) ||
+          INLINE_INTERPRETERS.has(execUnwrapped.bin) ||
+          execUnwrapped.bin === "eval" ||
+          (execUnwrapped.binToken && execUnwrapped.binToken.value.includes("{}")) ||
+          isSegmentWrite(execFakeSeg, execUnwrapped.bin, execUnwrapped.binToken, execUnwrapped.args);
+        if (execIsShellOrMutating && (execUsesPlaceholder || clause.kind === "-execdir" || clause.kind === "-okdir")) {
+          if (findInfo.followSymlinks) {
+            return onlyManifest ? CAPABILITIES_FILE : ".claude/* (find -L mutating exec)";
+          }
+          for (const rootTok of roots) {
+            const overlap = checkRootOverlapsControl(rootTok.value, rootTok, rootCwd, cmdBase, onlyManifest);
+            if (overlap) return overlap;
+          }
+        }
+      }
+      if (!seg.hasRedirOut) continue;
+    }
+
     const segWrites = isSegmentWrite(seg, bin, binToken, args);
     if (!segWrites) continue;
+
+    // Fail closed if a write command (or its command word) overflowed the brace-expansion cap.
+    if (seg.tokens.some((t) => t.hasBraceOverflow)) {
+      return onlyManifest ? CAPABILITIES_FILE : ".claude/* (brace expansion overflow)";
+    }
 
     // If working directory is ALREADY inside a protected control directory and the segment runs
     // a wildcard/recursive/current-dir mutation (e.g. `cd .claude/hooks && rm -rf .` or `rm *`),
     // block immediately.
     if (!onlyManifest) {
-      for (const dirRel of [".claude/hooks", ".claude/role-os"]) {
+      for (const dirRel of PROTECTED_CONTROL_TREES) {
         if (controlPathCandidates(rootCwd, dirRel).some((dp) => isInsideDir(cmdBase, dp))) {
           const hasCurrentOrWild = args.some((a) => a.value === "." || a.value === "*" || a.value === "./*" || a.hasUnquotedGlob);
           if (hasCurrentOrWild || (bin === "git" && args.some((a) => GIT_WRITE_SUBCOMMANDS.has(a.value.toLowerCase())))) {
@@ -2469,25 +4113,25 @@ function checkStateKeyAccess(cwd, toolName, call) {
     return null;
   }
   if (toolName === "Glob") {
-    if (typeof call.path === "string" && call.path) {
-      const pathHit = matchProtectedStateKeyPath(call.path, cwd);
+    const searchPath = typeof call.path === "string" && call.path.trim() ? call.path : cwd;
+    if (searchPath) {
+      const pathHit = matchProtectedStateKeyPath(searchPath, cwd, cwd, null, { matchAncestors: true });
       if (pathHit) return pathHit;
     }
     if (typeof call.pattern === "string" && call.pattern) {
-      const base = typeof call.path === "string" && call.path ? call.path : cwd;
-      const patHit = matchProtectedStateKeyPath(call.pattern, cwd, base);
+      const patHit = matchProtectedStateKeyPath(call.pattern, cwd, searchPath || cwd);
       if (patHit) return patHit;
     }
     return null;
   }
   if (toolName === "Grep") {
-    if (typeof call.path === "string" && call.path) {
-      const pathHit = matchProtectedStateKeyPath(call.path, cwd);
+    const searchPath = typeof call.path === "string" && call.path.trim() ? call.path : cwd;
+    if (searchPath) {
+      const pathHit = matchProtectedStateKeyPath(searchPath, cwd, cwd, null, { matchAncestors: true });
       if (pathHit) return pathHit;
     }
     if (typeof call.glob === "string" && call.glob) {
-      const base = typeof call.path === "string" && call.path ? call.path : cwd;
-      const globHit = matchProtectedStateKeyPath(call.glob, cwd, base);
+      const globHit = matchProtectedStateKeyPath(call.glob, cwd, searchPath || cwd);
       if (globHit) return globHit;
     }
     return null;
@@ -2577,25 +4221,97 @@ function hasSubcommandAfter(args, first, seconds) {
   return false;
 }
 
-function checkSegmentGatedActions(seg, matched, depth, initVars, initTainted) {
-  const { bin, binToken, args } = unwrapCommandTokens(seg.commandTokens);
-
-  // Recurse into command substitutions (`$(...)`, backticks)
-  for (const tok of seg.tokens) {
-    for (const sub of tok.substitutions) {
-      collectGatedActions(sub, matched, depth + 1, initVars, initTainted);
-    }
+function addOpaqueGatedBinaryActions(bin, matched) {
+  if (bin === "npm" || bin === "pnpm" || bin === "yarn") matched.add("npm:publish");
+  else if (bin === "twine" || bin === "uv") matched.add("pypi:publish");
+  else if (bin === "git") matched.add("git:push");
+  else if (bin === "gh") {
+    matched.add("gh:release");
+    matched.add("gh:pr-create");
+    matched.add("gh:repo-edit");
+  } else if (bin === "gh-pages" || bin === "npx") {
+    matched.add("pages:deploy");
   }
-  for (const asg of seg.assignments) {
-    for (const sub of asg.substitutions) {
-      collectGatedActions(sub, matched, depth + 1, initVars, initTainted);
+}
+
+function checkCommandTokensGatedActions(commandTokens, seg, segments, segIdx, matched, depth, initVars, initTainted) {
+  if (depth > MAX_SHELL_DEPTH) {
+    matched.add("shell:depth-exceeded");
+    return;
+  }
+  const { bin, binToken, args, hadWrapper } = unwrapCommandTokens(commandTokens);
+
+  // Stdin-fed shells (`... | sh`, `sh -s`, `bash < script`, `bash <<< "..."`, bare `sh`)
+  if (isStdinFedShell(seg, bin, args)) {
+    if ((seg.opBefore === "|" || seg.opBefore === "|&") && segIdx > 0 && segments[segIdx - 1]) {
+      const rendered = renderStaticProducerText(segments[segIdx - 1]);
+      if (!rendered.opaque && rendered.text.trim()) {
+        collectGatedActions(rendered.text, matched, depth + 1, initVars, initTainted);
+      }
     }
+    for (const ri of seg.redirInTargets || []) {
+      if (ri.op === "<<<" && ri.token) {
+        collectGatedActions(ri.token.value, matched, depth + 1, initVars, initTainted);
+      }
+    }
+    matched.add("shell:stdin-exec");
+    return;
   }
 
   // Recurse into shell wrappers (`bash -c`, `sh -c`, `eval`, `pwsh -Command`)
-  for (const script of getShellWrapperScripts(bin, args)) {
-    collectGatedActions(script, matched, depth + 1, initVars, initTainted);
+  for (const { script, positionalVars } of getShellWrapperScripts(bin, args)) {
+    collectGatedActions(script, matched, depth + 1, mergeVarsWithPositional(initVars, positionalVars), initTainted);
   }
+
+  // Cross-pipe `xargs`
+  if (bin === "xargs") {
+    const xargsInfo = parseXargsArgs(args);
+    const upstream = extractUpstreamPipeValues(segments, segIdx, seg, xargsInfo);
+    if (!upstream.opaque) {
+      for (const synthTokens of buildXargsSyntheticTokenLists(xargsInfo, upstream)) {
+        const synthSeg = { ...seg, commandTokens: synthTokens, opBefore: "", hasRedirIn: false, redirInTargets: [] };
+        checkCommandTokensGatedActions(synthTokens, synthSeg, [], -1, matched, depth + 1, initVars, initTainted);
+      }
+    } else if (xargsInfo.subTokens.length > 0) {
+      const sub = unwrapCommandTokens(xargsInfo.subTokens);
+      const dynamicSub = Boolean(xargsInfo.replaceStr && sub.binToken && sub.binToken.value.includes(xargsInfo.replaceStr));
+      const wrapperOnly = sub.hadWrapper && !sub.bin;
+      if (dynamicSub || wrapperOnly || SHELL_WRAPPERS.has(sub.bin) || INLINE_INTERPRETERS.has(sub.bin) || sub.bin === "eval") {
+        matched.add("shell:xargs-opaque");
+      } else if (GATED_BINARY_NAMES.has(sub.bin) || sub.bin === "npx") {
+        const subSeg = { ...seg, commandTokens: xargsInfo.subTokens, opBefore: "", hasRedirIn: false, redirInTargets: [] };
+        checkCommandTokensGatedActions(xargsInfo.subTokens, subSeg, [], -1, matched, depth + 1, initVars, initTainted);
+        // If no non-flag subcommand is already fixed (e.g. `cat args.txt | xargs git`), fail closed.
+        const hasFixedSubcmd = sub.args.some((a) => !a.value.startsWith("-"));
+        if (!hasFixedSubcmd || (xargsInfo.replaceStr && sub.args.some((a) => a.value.includes(xargsInfo.replaceStr)))) {
+          addOpaqueGatedBinaryActions(sub.bin, matched);
+        }
+      }
+    }
+    return;
+  }
+
+  // `find` `-exec` / `-execdir` / `-ok` / `-okdir` clauses
+  if (bin === "find") {
+    const findInfo = parseFindArgs(args);
+    for (const clause of findInfo.execClauses) {
+      const clauseSeg = { ...seg, commandTokens: clause.tokens, opBefore: "", hasRedirIn: false, redirInTargets: [] };
+      checkCommandTokensGatedActions(clause.tokens, clauseSeg, [], -1, matched, depth + 1, initVars, initTainted);
+      if (clause.tokens[0] && clause.tokens[0].value.includes("{}")) {
+        matched.add("shell:xargs-opaque");
+      }
+    }
+    return;
+  }
+
+  // Brace expansion overflow on command word or gated binary args fails closed.
+  if (binToken && binToken.hasBraceOverflow) {
+    matched.add("shell:brace-overflow");
+  }
+  if ((GATED_BINARY_NAMES.has(bin) || bin === "npx") && args.some((a) => a.hasBraceOverflow)) {
+    matched.add("shell:brace-overflow");
+  }
+  if (hadWrapper && !bin) return;
 
   const argVals = args.map((a) => a.value);
   const dynamicCmd = Boolean(binToken && (binToken.hasCommandSubst || binToken.hasIndirectVar));
@@ -2630,7 +4346,7 @@ function checkSegmentGatedActions(seg, matched, depth, initVars, initTainted) {
   if (bin === "gh-pages" || (bin === "npx" && argVals.includes("gh-pages"))) {
     matched.add("pages:deploy");
   }
-  if (hasSubcommandAfter(seg.commandTokens, "pages", ["deploy"])) {
+  if (hasSubcommandAfter(commandTokens, "pages", ["deploy"])) {
     matched.add("pages:deploy");
   }
 
@@ -2647,18 +4363,37 @@ function checkSegmentGatedActions(seg, matched, depth, initVars, initTainted) {
     if (hasSubcommandAfter(args, "repo", ["edit", "delete"])) matched.add("gh:repo-edit");
     if (hasSubcommandAfter(args, "pages", ["deploy"])) matched.add("pages:deploy");
     if (GATED_BINARY_NAMES.has(commandBasename(subHintText.trim()))) {
-      // Check if substitution text names a gated binary directly
       const lowHint = subHintText.toLowerCase();
       if (lowHint.includes("gh-pages")) matched.add("pages:deploy");
     }
   }
 }
 
+function checkSegmentGatedActions(seg, segments, segIdx, matched, depth, initVars, initTainted) {
+  // Recurse into command substitutions (`$(...)`, backticks, `<(...)`, `>(...)`)
+  for (const tok of seg.tokens) {
+    for (const sub of tok.substitutions) {
+      collectGatedActions(sub, matched, depth + 1, initVars, initTainted);
+    }
+  }
+  for (const asg of seg.assignments) {
+    for (const sub of asg.substitutions) {
+      collectGatedActions(sub, matched, depth + 1, initVars, initTainted);
+    }
+  }
+  checkCommandTokensGatedActions(seg.commandTokens, seg, segments, segIdx, matched, depth, initVars, initTainted);
+}
+
 function collectGatedActions(command, matched, depth = 0, initVars = null, initTainted = null) {
-  if (typeof command !== "string" || !command || depth > MAX_SHELL_DEPTH) return matched;
+  if (typeof command !== "string" || !command) return matched;
+  if (depth > MAX_SHELL_DEPTH) {
+    matched.add("shell:depth-exceeded");
+    return matched;
+  }
   const { segments } = parseShellCommands(command, initVars, initTainted);
-  for (const seg of segments) {
-    checkSegmentGatedActions(seg, matched, depth, seg.varsSnapshot, seg.taintedSnapshot);
+  for (let segIdx = 0; segIdx < segments.length; segIdx++) {
+    const seg = segments[segIdx];
+    checkSegmentGatedActions(seg, segments, segIdx, matched, depth, seg.varsSnapshot, seg.taintedSnapshot);
   }
   return matched;
 }
@@ -2800,6 +4535,17 @@ export function capabilityGate(cwd, toolName, toolInput, opts = {}) {
 
     if (toolName === "Bash" && typeof call.command === "string") {
       const actionIds = matchGatedActionsInCommand(call.command);
+      for (const [failAction, failLabel] of Object.entries(FAIL_CLOSED_SHELL_GATES)) {
+        if (actionIds.has(failAction)) {
+          return {
+            denied: true,
+            action: failAction,
+            reason:
+              `Capability gate: ${failLabel} cannot be statically verified — failing closed. ` +
+              `Use an explicit non-obfuscated command instead.`,
+          };
+        }
+      }
       matched = GATED_ACTIONS.filter((a) => actionIds.has(a.id));
     } else {
       matched = GATED_ACTIONS.filter((a) => a.test(toolName, call));
