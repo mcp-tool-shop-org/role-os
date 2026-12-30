@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## [2.12.7] - 2026-12-29
+
+### Security
+- **Zero-`node_modules` PreToolUse hook, fail-closed symlink/ancestor state-key guards & extended POSIX Bash hardening ([#53](https://github.com/mcp-tool-shop-org/role-os/pull/53)):** Extracted zero-dependency `conformance-floor.mjs` co-scaffolded into `.claude/hooks/` (eliminating dynamic `node_modules` imports from PreToolUse hooks) and protected tool-contracts/Role OS module paths, hardened `matchProtectedStateKeyPath` to fail closed past 32 symlink hops and block recursive `Grep`/`Glob`/Bash ancestor searches, and closed ANSI-C/locale quoting, brace expansion, quoted parameter defaults, stdin-fed shells, cross-pipe `xargs`, `find` write/exec flags, and `>4`-deep `eval` nesting bypasses (`1,816` tests passing, `95.48%` patch coverage).
+
 ## [2.12.6] - 2026-12-29
 
 ### Security
