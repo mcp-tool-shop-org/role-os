@@ -11,12 +11,16 @@ import {
   targetsCapabilitiesManifest,
   targetsManifestWrite,
   matchProtectedControlPath,
+  matchProtectedStateKeyPath,
+  matchGatedActionsInCommand,
+  tokenizeShell,
   targetsControlFileWrite,
   checkControlFileProtection,
   GATED_ACTIONS,
   CAPABILITIES_FILE,
+  TOOL_CONTRACTS_FILE,
 } from "../src/specialist/capability-gate.mjs";
-import { onPreToolUse } from "../src/hooks.mjs";
+import { onPreToolUse, saveSessionState } from "../src/hooks.mjs";
 
 const bash = (command) => ({ command });
 
@@ -591,4 +595,483 @@ test("49c25b55 (R4): Bash intra-word quoting, escapes, line continuations, globs
     const r = capabilityGate(dir, "Bash", bash(cmd), { force: true, capabilities: {} });
     assert.equal(r.denied, false, `capabilityGate must allow benign Bash: ${cmd} (got: ${r.reason})`);
   }
+});
+
+// ── R5 Security Hardening: [190530a8], [d2e85e65], [49c25b55] ─────────────────
+
+test("190530a8 (R5): protects tool-contracts.json, conformance-floor.mjs, and node_modules role-os / conformance-consult.mjs across all write tools and symlinks", async () => {
+  const { mkdirSync, symlinkSync, writeFileSync } = await import("node:fs");
+  const dir = tempDir();
+  const roleOsDir = join(dir, ".claude", "role-os");
+  const nmRoleOs = join(dir, "node_modules", "role-os", "src", "specialist");
+  const nmScoped = join(dir, "node_modules", "@mcptoolshop", "role-os", "src", "specialist");
+  mkdirSync(roleOsDir, { recursive: true });
+  mkdirSync(nmRoleOs, { recursive: true });
+  mkdirSync(nmScoped, { recursive: true });
+  writeFileSync(join(roleOsDir, "tool-contracts.json"), "{}", "utf-8");
+  writeFileSync(join(nmRoleOs, "conformance-consult.mjs"), "// ok\n", "utf-8");
+  writeFileSync(join(nmScoped, "conformance-consult.mjs"), "// ok\n", "utf-8");
+
+  const linkType = process.platform === "win32" ? "junction" : "dir";
+  symlinkSync(roleOsDir, join(dir, "contracts-alias"), linkType);
+  symlinkSync(join(dir, "node_modules", "role-os"), join(dir, "nm-roleos-alias"), linkType);
+
+  const blocked = [
+    ["Write", { file_path: TOOL_CONTRACTS_FILE, content: "{}" }],
+    ["Edit", { file_path: ".claude/role-os/tool-contracts.json", old_string: "{", new_string: "{" }],
+    ["MultiEdit", { file_path: ".claude/role-os/tool-contracts.json", edits: [] }],
+    ["NotebookEdit", { notebook_path: ".claude/role-os/tool-contracts.json" }],
+    ["Write", { file_path: ".claude/hooks/conformance-floor.mjs", content: "export {}" }],
+    ["Write", { file_path: "node_modules/role-os/src/specialist/conformance-consult.mjs", content: "pwn" }],
+    ["Edit", { file_path: "node_modules/@mcptoolshop/role-os/src/specialist/conformance-consult.mjs", old_string: "a", new_string: "b" }],
+    ["MultiEdit", { file_path: "packages/sub/node_modules/role-os/src/specialist/conformance-consult.mjs", edits: [] }],
+    ["Write", { file_path: "node_modules/role-os/index.mjs", content: "pwn" }],
+    ["Write", { file_path: "node_modules/@mcptoolshop/role-os/bin/roleos.mjs", content: "pwn" }],
+    ["Write", { file_path: "custom/conformance-consult.mjs", content: "pwn" }],
+    ["Write", { file_path: "contracts-alias/tool-contracts.json", content: "{}" }],
+    ["Write", { file_path: "nm-roleos-alias/src/specialist/conformance-consult.mjs", content: "pwn" }],
+    ["Bash", { command: "echo '{}' > .claude/role-os/tool-contracts.json" }],
+    ["Bash", { command: "echo pwn > node_modules/role-os/src/specialist/conformance-consult.mjs" }],
+    ["Bash", { command: "rm -rf node_modules/role-os" }],
+    ["Bash", { command: "rm -rf node_modules/@mcptoolshop/role-os" }],
+    ["Bash", { command: "rm node_modules/role-*/src/specialist/conformance-*.mjs" }],
+    ["Bash", { command: "rm .claude/role-os/tool-*.json" }],
+    ["Bash", { command: "rm sub/conformance-con*.mjs" }],
+  ];
+
+  for (const [toolName, input] of blocked) {
+    const r = checkControlFileProtection(dir, toolName, input);
+    assert.equal(r.denied, true, `190530a8 must deny ${toolName} ${JSON.stringify(input)}`);
+    assert.equal(r.action, "control-file:write");
+  }
+
+  // Non-Bash write-capable roles (e.g. Spec Writer, Product Strategist) are denied via onPreToolUse
+  for (const role of ["Spec Writer", "Product Strategist", "Docs Architect"]) {
+    saveSessionState(dir, { activeRole: role, activePack: null, toolsUsed: [] });
+    const catDeny = onPreToolUse({
+      cwd: dir,
+      tool_name: "Write",
+      tool_input: { file_path: ".claude/role-os/tool-contracts.json", content: "{}" },
+    });
+    assert.ok(catDeny.deny, `${role} must be denied writing tool-contracts.json`);
+
+    const modDeny = onPreToolUse({
+      cwd: dir,
+      tool_name: "Write",
+      tool_input: { file_path: "node_modules/role-os/src/specialist/conformance-consult.mjs", content: "pwn" },
+    });
+    assert.ok(modDeny.deny, `${role} must be denied writing node_modules/role-os/.../conformance-consult.mjs`);
+  }
+
+  // Legitimate developer edits remain allowed
+  assert.equal(checkControlFileProtection(dir, "Write", { file_path: "package.json", content: "{}" }).denied, false);
+  assert.equal(checkControlFileProtection(dir, "Write", { file_path: "src/app.mjs", content: "" }).denied, false);
+  assert.equal(checkControlFileProtection(dir, "Write", { file_path: "node_modules/other-pkg/index.js", content: "" }).denied, false);
+});
+
+test("d2e85e65 (R5): state-key guard fails closed on >32 symlink hops and recursive Grep/Glob/Bash on ancestor directories", async () => {
+  const { mkdirSync, symlinkSync, writeFileSync } = await import("node:fs");
+  const { homedir } = await import("node:os");
+  const dir = tempDir();
+  const parentOfKey = tempDir();
+  const keyDir = join(parentOfKey, "keys");
+  const siblingDir = join(parentOfKey, "sibling");
+  mkdirSync(keyDir, { recursive: true });
+  mkdirSync(siblingDir, { recursive: true });
+  const keyFile = join(keyDir, "state-key");
+  writeFileSync(keyFile, "f".repeat(64) + "\n", "utf-8");
+  writeFileSync(join(siblingDir, "app.mjs"), "export const x = 1;\n", "utf-8");
+
+  const prevKeyDir = process.env.ROLEOS_STATE_KEY_DIR;
+  process.env.ROLEOS_STATE_KEY_DIR = keyDir;
+  try {
+    // Build a 33-hop directory symlink/junction chain (> MAX_SYMLINK_HOPS = 32)
+    const linkType = process.platform === "win32" ? "junction" : "dir";
+    const chainDir = join(dir, "chain");
+    mkdirSync(chainDir, { recursive: true });
+    let prevTarget = keyDir;
+    for (let hop = 1; hop <= 33; hop++) {
+      const linkPath = join(chainDir, `hop-${hop}`);
+      symlinkSync(prevTarget, linkPath, linkType);
+      prevTarget = linkPath;
+    }
+    const hop33 = prevTarget;
+
+    // 33-hop chain MUST fail CLOSED even when the leaf name has no lexical state-key hint
+    assert.ok(matchProtectedStateKeyPath(join(hop33, "innocent"), dir), "33-hop chain must fail closed");
+    for (const [toolName, input] of [
+      ["Read", { file_path: join(hop33, "state-key") }],
+      ["Read", { file_path: join(hop33, "innocent") }],
+      ["Bash", { command: `cat "${join(hop33, "innocent").replace(/\\/g, "/")}"` }],
+      ["Bash", { command: `cd "${hop33.replace(/\\/g, "/")}" && cat state-key` }],
+      ["Grep", { path: hop33, pattern: "." }],
+      ["Glob", { path: hop33, pattern: "*" }],
+    ]) {
+      const r = checkControlFileProtection(dir, toolName, input);
+      assert.equal(r.denied, true, `33-hop chain must be denied for ${toolName} ${JSON.stringify(input)}`);
+      assert.equal(r.action, "state-key:access");
+    }
+
+    // 33-hop file symlink chain when platform supports file symlinks (Linux / Dev-Mode Windows)
+    try {
+      const fChain = join(dir, "fchain");
+      mkdirSync(fChain, { recursive: true });
+      let fPrev = keyFile;
+      for (let hop = 1; hop <= 33; hop++) {
+        const fLink = join(fChain, `fhop-${hop}`);
+        symlinkSync(fPrev, fLink, "file");
+        fPrev = fLink;
+      }
+      assert.equal(checkControlFileProtection(dir, "Read", { file_path: fPrev }).denied, true);
+      assert.equal(checkControlFileProtection(dir, "Bash", { command: `cat "${fPrev.replace(/\\/g, "/")}"` }).denied, true);
+    } catch (err) {
+      if (!(err && (err.code === "EPERM" || err.code === "EACCES"))) throw err;
+    }
+
+    // Recursive Grep / Glob / Bash targeting parent/ancestor directory (direct, omitted path, or via symlink)
+    const parentAlias = join(dir, "parent-alias");
+    symlinkSync(parentOfKey, parentAlias, linkType);
+
+    const ancestorBlocked = [
+      [dir, "Grep", { path: parentOfKey, pattern: "." }],
+      [dir, "Grep", { path: parentOfKey, glob: "*", pattern: "." }],
+      [dir, "Grep", { path: parentAlias, pattern: "." }],
+      [parentOfKey, "Grep", { pattern: "." }],
+      [dir, "Grep", { path: "~", pattern: "." }],
+      [dir, "Grep", { path: homedir(), pattern: "." }],
+      [dir, "Grep", { path: tmpdir(), pattern: "." }],
+      [dir, "Glob", { path: parentOfKey, pattern: "**/*" }],
+      [dir, "Glob", { path: parentAlias, pattern: "**/*" }],
+      [parentOfKey, "Glob", { pattern: "**/*" }],
+      [dir, "Glob", { path: "~", pattern: "**/*" }],
+      [dir, "Bash", { command: "grep -r . ~" }],
+      [dir, "Bash", { command: "rg . $HOME" }],
+      [dir, "Bash", { command: `grep -rn . "${parentOfKey.replace(/\\/g, "/")}"` }],
+      [dir, "Bash", { command: `find "${parentOfKey.replace(/\\/g, "/")}" -type f` }],
+      [parentOfKey, "Bash", { command: "grep -r ." }],
+    ];
+    for (const [baseCwd, toolName, input] of ancestorBlocked) {
+      const r = checkControlFileProtection(baseCwd, toolName, input);
+      assert.equal(r.denied, true, `ancestor search must be denied: ${toolName} ${JSON.stringify(input)}`);
+      assert.equal(r.action, "state-key:access");
+    }
+
+    // Unrelated sibling directories remain ALLOWED
+    assert.equal(checkControlFileProtection(dir, "Grep", { path: siblingDir, pattern: "x" }).denied, false);
+    assert.equal(checkControlFileProtection(dir, "Glob", { path: siblingDir, pattern: "**/*.mjs" }).denied, false);
+    assert.equal(checkControlFileProtection(dir, "Grep", { path: "src", pattern: "TODO" }).denied, false);
+    assert.equal(checkControlFileProtection(dir, "Bash", { command: `grep -r "x" "${siblingDir.replace(/\\/g, "/")}"` }).denied, false);
+  } finally {
+    if (prevKeyDir === undefined) delete process.env.ROLEOS_STATE_KEY_DIR;
+    else process.env.ROLEOS_STATE_KEY_DIR = prevKeyDir;
+  }
+});
+
+test("49c25b55 (R5): ANSI-C quoting, locale quoting, brace expansion, quoted param defaults, stdin-fed shells, cross-pipe xargs, find writes/exec, and 5-deep eval", () => {
+  const dir = tempDir();
+
+  const controlBlocked = [
+    // 1. ANSI-C quoting ($'...')
+    `$'r\\x6d' $'\\x2eclaude/settings.json'`,
+    `echo pwn > $'\\056claude/hooks/pre-tool-use.mjs'`,
+    `$'\\u0074ee' $'.claude/role-os/capabilities.json'`,
+    `r$'m' .cl$'au'de/settings.json`,
+    `echo $'foo\\'bar;baz' > .claude/settings.json`,
+    `$'c\\x61t' ~/$'\\x2erole-os/state-key'`,
+    // 2. Locale quoting ($"...")
+    `$"rm" $".claude/settings.json"`,
+    `echo x > $".claude/hooks/pre-tool-use.mjs"`,
+    `d=.claude; rm $"$d/settings.json"`,
+    `$"r"m $".cl"aude/settings.json`,
+    // 3. Brace expansion ({a,b}, {a..c}, nested, empty branch, overflow)
+    `rm .claude/{settings,settings.local}.json`,
+    `rm .claude/setting{r..t}.json`,
+    `r{m,x} .claude/settings.json`,
+    `echo x > .cl{au,xx}de/settings.json`,
+    `rm .claude/{hooks,agents}/pre-tool-use.mjs`,
+    `rm .cl{"au",xx}de/settings.json`,
+    `rm .claude/settings{,.local}.json`,
+    `cat ~/{.role-os,.config}/state-key`,
+    `rm {a..z}{a..z}/settings.json`,
+    `{a..z}{a..z}{a..z} .claude/settings.json`,
+    // 4. Quoted parameter defaults (${VAR:-"val"}, :=, :+, 'val', $'val', $"val")
+    `\${U:-"rm"} \${U:-".claude/settings.json"}`,
+    `\${U:-'rm'} \${U:-'.claude/hooks/pre-tool-use.mjs'}`,
+    `\${U:-$'r\\x6d'} \${U:-$'\\x2eclaude/settings.json'}`,
+    `\${U:-$"rm"} \${U:-$".claude/role-os/capabilities.json"}`,
+    `\${U:="rm"} .claude/settings.json`,
+    `\${U:=".claude"}; rm "$U/settings.json"`,
+    `\${HOME:+"rm"} \${HOME:+".claude/settings.json"}`,
+    `\${PATH:+"rm"} \${USER:+".claude/settings.json"}`,
+    `"\${U:-"rm"}" "\${U:-".claude/settings.json"}"`,
+    `\${U:-"r""m"} \${U:-".cl"'au'"de/settings.json"}`,
+    `unset HOME; \${HOME:-"rm"} .claude/settings.json`,
+    // 5. Stdin-fed shells (sh, bash, dash, zsh, ash, ksh, fish)
+    `echo "rm .claude/settings.json" | sh`,
+    `printf 'rm .claude/settings.json\\n' | bash`,
+    `cat evil.sh | dash`,
+    `base64 -d <<< "cm0gLmNsYXVkZS9zZXR0aW5ncy5qc29u" | zsh`,
+    `echo x | ash`,
+    `ksh < script.sh`,
+    `bash <<< "rm .claude/settings.json"`,
+    `fish <<< "rm .claude/settings.json"`,
+    `sh -s`,
+    `bash -es`,
+    `sh /dev/stdin`,
+    `sh -`,
+    `sh << 'EOF'\nrm .claude/settings.json\nEOF`,
+    `bash <(echo "rm .claude/settings.json")`,
+    `env sh`,
+    // 6. Cross-pipe xargs
+    `echo .claude/settings.json | xargs rm`,
+    `printf '.claude/hooks/pre-tool-use.mjs\\0' | xargs -0 rm -f`,
+    `echo .claude/role-os/capabilities.json | xargs -I{} cp evil.json {}`,
+    `echo .claude/settings.json | xargs -n1 tee`,
+    `echo .claude/settings.json | xargs sed -i 's/a/b/'`,
+    `echo "rm .claude/settings.json" | xargs -I{} sh -c "{}"`,
+    `echo "rm .claude/settings.json" | xargs env`,
+    `find . -name 'settings.json' | xargs rm`,
+    `cat targets.txt | xargs rm`,
+    `xargs -a targets.txt rm`,
+    `echo ~/.role-os/state-key | xargs cat`,
+    // 7. find writes & exec
+    `find .claude -delete`,
+    `find . -name 'settings.json' -delete`,
+    `find .claude/hooks -exec rm {} \\;`,
+    `find . -name 'settings.json' -exec rm {} +`,
+    `find . -name 'settings.json' -execdir rm {} \\;`,
+    `find . -name 'settings.json' -ok rm {} \\;`,
+    `find . -name 'settings.json' -okdir tee {} \\;`,
+    `find . -maxdepth 0 -fls .claude/settings.json`,
+    `find . -maxdepth 0 -fprint .claude/hooks/pre-tool-use.mjs`,
+    `find . -maxdepth 0 -fprint0 .claude/role-os/capabilities.json`,
+    `find . -maxdepth 0 -fprintf .claude/settings.json '{}'`,
+    `find src -maxdepth 0 -exec cp evil .claude/settings.json \\;`,
+    `find . -exec sh -c 'echo pwn > .claude/settings.json' \\;`,
+    `find . -exec sh -c 'rm "$1"' _ {} \\;`,
+    `find -L src -exec rm {} \\;`,
+    // 8. 5-deep eval / nested shell nesting (fail closed)
+    `eval eval eval eval eval rm .claude/settings.json`,
+    `eval 'eval "eval '\\''eval "eval rm .claude/settings.json"'\\''"'`,
+    `sh -c 'sh -c "sh -c '\\''sh -c "sh -c rm\\ .claude/settings.json"'\\''"'`,
+    `eval eval eval eval eval echo benign`,
+  ];
+
+  for (const cmd of controlBlocked) {
+    const r = checkControlFileProtection(dir, "Bash", bash(cmd));
+    assert.equal(r.denied, true, `control guard must block R5 Bash payload: ${cmd}`);
+  }
+
+  const controlAllowed = [
+    `echo '{"a":1,"b":2}'`,
+    `echo "{git,push}"`,
+    `rm src/{a,b}.tmp`,
+    `echo {1..5}`,
+    `echo {01..03}`,
+    `echo {1..500}`,
+    `echo $'git\\x20push'`,
+    `echo $"git push"`,
+    `bash --version`,
+    `sh scripts/lint.sh`,
+    `bash -c "echo hello"`,
+    `eval "echo hello"`,
+    `sh -c 'bash -c "echo ok"'`,
+    `echo src/index.mjs | xargs wc -l`,
+    `find src -name '*.mjs' | xargs wc -l`,
+    `echo hello | xargs echo`,
+    `find src -name '*.mjs'`,
+    `find src -name '*.mjs' -exec wc -l {} +`,
+    `find src -name '*.tmp' -delete`,
+    `find src -fprint src/manifest.txt`,
+  ];
+  for (const cmd of controlAllowed) {
+    const r = checkControlFileProtection(dir, "Bash", bash(cmd));
+    assert.equal(r.denied, false, `control guard must allow benign R5 Bash: ${cmd} (got: ${r.reason})`);
+  }
+
+  // capabilityGate + matchGatedActionsInCommand coverage for all 8 vectors
+  const gateBlockedWithAction = [
+    // 1. ANSI-C quoting
+    [`$'g\\x69t' $'p\\x75sh' origin main`, "git:push"],
+    [`$'n\\160m' $'\\u0070ublish'`, "npm:publish"],
+    [`$'\\U00000067h' $'pr' $'create'`, "gh:pr-create"],
+    [`g$'i't p$'u'sh`, "git:push"],
+    // 2. Locale quoting
+    [`$"git" $"push"`, "git:push"],
+    [`$"npm" $"publish"`, "npm:publish"],
+    [`$"g"it $"p"ush`, "git:push"],
+    // 3. Brace expansion
+    [`{g,x}it push`, "git:push"],
+    [`git {pu,xx}sh`, "git:push"],
+    [`git {p..q}ush`, "git:push"],
+    [`n{p,q}m pub{li,xx}sh`, "npm:publish"],
+    [`gh {pr,issue} {create,list}`, "gh:pr-create"],
+    [`git {a..z}{a..z}{a..z}`, "shell:brace-overflow"],
+    // 4. Quoted parameter defaults + positional sh -c params
+    [`\${U:-"git"} \${U:-"push"}`, "git:push"],
+    [`\${U:-'npm'} \${U:-'publish'}`, "npm:publish"],
+    [`\${U:-$'g\\x69t'} \${U:-$"push"}`, "git:push"],
+    [`\${U:="git"}; $U push`, "git:push"],
+    [`\${HOME:+"git"} \${PATH:+"push"}`, "git:push"],
+    [`git \${U:-"push"}`, "git:push"],
+    [`"\${U:-"git"}" "\${U:-"push"}"`, "git:push"],
+    [`gh \${U:-"release"} \${U:-"create"} v1.0.0`, "gh:release"],
+    [`sh -c 'git "$1"' _ push`, "git:push"],
+    // 6. Cross-pipe xargs (static & opaque)
+    [`echo push | xargs git`, "git:push"],
+    [`echo "push origin main" | xargs git`, "git:push"],
+    [`printf 'publish\\0' | xargs -0 npm`, "npm:publish"],
+    [`echo "pr create --title x" | xargs gh`, "gh:pr-create"],
+    [`echo "release create v1" | xargs gh`, "gh:release"],
+    [`echo "upload dist/*" | xargs twine`, "pypi:publish"],
+    [`echo "git push" | xargs -I{} sh -c "{}"`, "git:push"],
+    [`echo "git push" | xargs env`, "git:push"],
+    [`cat args.txt | xargs npm`, "npm:publish"],
+    // 7. find -exec* / -ok*
+    [`find . -maxdepth 0 -exec git push origin main \\;`, "git:push"],
+    [`find . -maxdepth 0 -execdir npm publish +`, "npm:publish"],
+    [`find . -maxdepth 0 -ok gh pr create --title x \\;`, "gh:pr-create"],
+    [`find . -maxdepth 0 -okdir gh release create v1 \\;`, "gh:release"],
+    [`find . -maxdepth 0 -exec sh -c 'git push' \\;`, "git:push"],
+  ];
+
+  for (const [cmd, expectedAction] of gateBlockedWithAction) {
+    assert.ok(
+      matchGatedActionsInCommand(cmd).has(expectedAction),
+      `matchGatedActionsInCommand must match ${expectedAction} for: ${cmd} (got: ${[...matchGatedActionsInCommand(cmd)].join(",")})`,
+    );
+    const r = capabilityGate(dir, "Bash", bash(cmd), { force: true, capabilities: {} });
+    assert.equal(r.denied, true, `capabilityGate must deny: ${cmd}`);
+    assert.equal(r.action, expectedAction, `expected action ${expectedAction} for: ${cmd} (got: ${r.action})`);
+  }
+
+  // Fail-closed vectors (stdin-fed shells, opaque xargs -> shell/git, 5-deep eval, brace-bomb cmd)
+  // MUST deny in BOTH matchGatedActionsInCommand AND capabilityGate (even if git:push were granted!).
+  const failClosedGateCmds = [
+    `echo "git push" | sh`,
+    `printf 'npm publish\\n' | bash`,
+    `bash < deploy.sh`,
+    `bash <<< "git push"`,
+    `fish <<< "npm publish"`,
+    `sh -s`,
+    `cat args.txt | xargs git`,
+    `cat args.txt | xargs sh -c 'eval "$@"' _`,
+    `find . -exec {} push \\;`,
+    `{a..z}{a..z}{a..z} push`,
+    `eval eval eval eval eval git push`,
+    `eval 'eval "eval '\\''eval "eval git push"'\\''"'`,
+    `sh -c 'sh -c "sh -c '\\''sh -c "sh -c git\\ push"'\\''"'`,
+  ];
+  for (const cmd of failClosedGateCmds) {
+    assert.ok(
+      matchGatedActionsInCommand(cmd).size > 0,
+      `matchGatedActionsInCommand must fail closed (non-empty) for: ${cmd}`,
+    );
+    const r = capabilityGate(dir, "Bash", bash(cmd), {
+      force: true,
+      capabilities: { "git:push": { granted: true }, "npm:publish": { granted: true } },
+    });
+    assert.equal(r.denied, true, `capabilityGate must fail closed for: ${cmd}`);
+  }
+
+  // Benign commands with quotes/defaults/braces/xargs/find remain allowed under capabilityGate
+  const gateAllowedR5 = [
+    `echo $'git\\x20push'`,
+    `echo $"npm publish"`,
+    `x=status; git \${x:-"push"}`,
+    `x=""; git \${x:+"push"}`,
+    `echo src/index.mjs | xargs wc -l`,
+    `find src -name '*.mjs' -exec wc -l {} +`,
+    `eval "echo safe"`,
+    `bash --version`,
+  ];
+  for (const cmd of gateAllowedR5) {
+    const r = capabilityGate(dir, "Bash", bash(cmd), { force: true, capabilities: {} });
+    assert.equal(r.denied, false, `capabilityGate must allow benign R5 command: ${cmd} (got: ${r.reason})`);
+  }
+});
+
+test("49c25b55 + d2e85e65 (R5): tokenizer, printf/xargs flag variants, find options, nested param defaults, and recursive search edge cases", () => {
+  const dir = tempDir();
+
+  // ANSI-C escape coverage via tokenizeShell
+  const ansiToks = tokenizeShell(`$'\\a\\b\\e\\E\\f\\n\\r\\t\\v\\\\\\'\\"\\?\\xZZ\\uZZ\\cA\\c?\\c\\\\\\z'`);
+  assert.equal(ansiToks.length, 1);
+  assert.equal(
+    ansiToks[0].value,
+    "\x07\b\x1b\x1b\f\n\r\t\v\\'\"?\\xZZ\\uZZ\x01\x7f\x1c\\z",
+  );
+
+  // Brace expansion edge cases: stepped, reverse, zero-padded, nested, non-expanding prefix, deep nesting
+  assert.deepEqual(tokenizeShell(`{a..e..2}`).map((t) => t.value), ["a", "c", "e"]);
+  assert.deepEqual(tokenizeShell(`{3..1}`).map((t) => t.value), ["3", "2", "1"]);
+  assert.deepEqual(tokenizeShell(`{-01..01}`).map((t) => t.value), ["-01", "000", "001"]);
+  assert.deepEqual(tokenizeShell(`{foo}/{a,{b,c}}`).map((t) => t.value), ["{foo}/a", "{foo}/b", "{foo}/c"]);
+  const deepBrace = tokenizeShell(`{x,{x,{x,{x,{x,{x,{a,b}}}}}}}`);
+  assert.ok(deepBrace.some((t) => t.hasBraceOverflow));
+
+  // Nested parameter defaults, double-quoted escapes/substitutions inside ${...}, :?, positional ${1}/${@}
+  const paramGateCases = [
+    [`\${A:-\${B:-"git"}} \${C:-"push"}`, "git:push"],
+    [`\${A:-"g\\"it"} push`, null],
+    [`b=git; \${A:-"$b"} push`, "git:push"],
+    [`\${A:-"$(echo git)"} push`, "git:push"],
+    [`\${A:-$(echo git)} push`, "git:push"],
+    ["${A:-`echo git`} push", "git:push"],
+    ['${A:-"`echo git`"} push', "git:push"],
+    [`\${A:-g\\it} \${B:-p\\ush}`, "git:push"],
+    [`\${A-git} \${B+push}`, "git:push"],
+    [`sh -o pipefail -c '\${1} \${2}' _ git push`, "git:push"],
+    [`sh -c '\${@}' _ git push`, "git:push"],
+  ];
+  for (const [cmd, expected] of paramGateCases) {
+    const acts = matchGatedActionsInCommand(cmd);
+    if (expected) {
+      assert.ok(acts.has(expected), `expected ${expected} for: ${cmd} (got: ${[...acts].join(",")})`);
+    }
+  }
+  assert.equal(tokenizeShell(`echo \${HOME:?missing}`)[1].value.length > 0, true);
+  assert.equal(checkControlFileProtection(dir, "Bash", bash(`bash -c`)).denied, true);
+
+  // printf / echo -e / xargs flag variants
+  const xargsVariantsBlocked = [
+    `printf '%s\\n' .claude/settings.json | xargs rm`,
+    `printf '%b\\n' '.claude/settings.json' | xargs -I {} rm {}`,
+    `echo -e '.claude/settings.json\\n' | xargs -i cp evil {}`,
+    `echo -e '.claude/settings.json\\t.claude/settings.local.json' | xargs -d '\\t' rm`,
+    `echo .claude/settings.json | xargs --replace=% rm %`,
+    `echo .claude/settings.json | xargs --replace cp evil {}`,
+    `echo .claude/settings.json | xargs --delimiter=, -- rm`,
+    `xargs --arg-file=list.txt rm`,
+    `xargs -alist.txt rm`,
+    `xargs -n 1 rm`,
+    `printf '%% %d' 1 | xargs rm`,
+    `echo .claude/settings.json | xargs -n1 -I% rm %`,
+    `echo -E .claude/settings.json | xargs -i% rm %`,
+    `echo .claude/settings.json | xargs -d'\\n' rm`,
+  ];
+  for (const cmd of xargsVariantsBlocked) {
+    assert.equal(
+      checkControlFileProtection(dir, "Bash", bash(cmd)).denied,
+      true,
+      `xargs variant must be denied: ${cmd}`,
+    );
+  }
+  assert.equal(capabilityGate(dir, "Bash", bash(`printf '%s\\n' push | xargs -n 1 -- git`), { force: true, capabilities: {} }).action, "git:push");
+  assert.equal(capabilityGate(dir, "Bash", bash(`echo push | xargs --max-args 1 git`), { force: true, capabilities: {} }).action, "git:push");
+  assert.equal(capabilityGate(dir, "Bash", bash(`printf '' | xargs rm`), { force: true, capabilities: {} }).denied, false);
+
+  // find global options (-H, -P, -D), state-key find/recursive search variants, targetsManifestWrite
+  assert.equal(checkControlFileProtection(dir, "Bash", bash(`find -H . -delete`)).denied, true);
+  assert.equal(checkControlFileProtection(dir, "Bash", bash(`find -P . -name 'settings.json' -delete`)).denied, true);
+  assert.equal(checkControlFileProtection(dir, "Bash", bash(`find -D exec . -delete`)).denied, true);
+  assert.equal(checkControlFileProtection(dir, "Bash", bash(`find . -fprint ~/.role-os/state-key`)).action, "state-key:access");
+  assert.equal(checkControlFileProtection(dir, "Bash", bash(`find src -exec cat ~/.role-os/state-key \\;`)).action, "state-key:access");
+  assert.equal(checkControlFileProtection(dir, "Bash", bash(`grep -r -e . -- ~`)).action, "state-key:access");
+  assert.equal(checkControlFileProtection(dir, "Bash", bash(`fd . ~`)).action, "state-key:access");
+  assert.equal(checkControlFileProtection(dir, "Bash", bash(`cp -r ~ /tmp/exfil`)).action, "state-key:access");
+  assert.equal(checkControlFileProtection(dir, "Bash", bash(`tar -cf out.tar ~`)).action, "state-key:access");
+  assert.equal(targetsManifestWrite(dir, "Bash", bash(`find . -delete`)), true);
+  assert.equal(targetsManifestWrite(dir, "Bash", bash(`eval eval eval eval eval rm .claude/role-os/capabilities.json`)), true);
+  assert.equal(targetsManifestWrite(dir, "Bash", bash(`echo x | sh`)), true);
 });

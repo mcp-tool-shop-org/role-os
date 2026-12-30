@@ -59,7 +59,7 @@ describe("generateHooksConfig", () => {
     assert.equal(def.hooks.PreToolUse[0].matcher, DEFAULT_PRE_TOOL_USE_MATCHER);
     assert.equal(
       def.hooks.PreToolUse[0].matcher,
-      "Bash|Read|Glob|Grep|Write|Edit|NotebookEdit|WebFetch|WebSearch|Agent|mcp__.*",
+      "Bash|Read|Glob|Grep|Write|Edit|MultiEdit|NotebookEdit|WebFetch|WebSearch|Agent|mcp__.*",
     );
 
     const all = generateHooksConfig({ allTools: true });
@@ -374,13 +374,16 @@ describe("generatePreToolUseScript wiring", () => {
   before(setup);
   afterEach(cleanup);
 
-  it("the scaffolded pre-tool-use hook wires the deterministic conformance floor", () => {
+  it("the scaffolded pre-tool-use hook wires the deterministic conformance floor without dynamic node_modules import (190530a8)", () => {
     setup();
     scaffoldHooks(TEST_DIR);
     const script = readFileSync(join(TEST_DIR, ".claude", "hooks", "pre-tool-use.mjs"), "utf-8");
     assert.ok(script.includes("tool-contracts.json"), "reads the contract catalog");
     assert.ok(script.includes("contractFloor"), "runs the contract floor");
     assert.ok(script.includes("NONCONFORMANT"), "emits an advisory verdict");
+    assert.ok(script.includes("./conformance-floor.mjs"), "statically imports co-scaffolded conformance-floor.mjs");
+    assert.doesNotMatch(script, /node_modules/, "must NEVER reference writable node_modules");
+    assert.doesNotMatch(script, /\bimport\s*\(/, "must NEVER dynamically import arbitrary paths");
   });
 
   it("the scaffolded pre-tool-use hook emits the current PreToolUse wire shape (not the ignored bare addContext)", () => {
@@ -500,9 +503,10 @@ describe("scaffoldHooks", () => {
   it("creates all 5 hook scripts plus co-scaffolded shared helpers", () => {
     setup();
     const result = scaffoldHooks(TEST_DIR);
-    assert.equal(result.created.length, 7);
+    assert.equal(result.created.length, 8);
     assert.ok(existsSync(join(TEST_DIR, ".claude", "hooks", "hook-utils.mjs")));
     assert.ok(existsSync(join(TEST_DIR, ".claude", "hooks", "capability-gate.mjs")));
+    assert.ok(existsSync(join(TEST_DIR, ".claude", "hooks", "conformance-floor.mjs")));
     assert.ok(existsSync(join(TEST_DIR, ".claude", "hooks", "session-start.mjs")));
     assert.ok(existsSync(join(TEST_DIR, ".claude", "hooks", "prompt-submit.mjs")));
     assert.ok(existsSync(join(TEST_DIR, ".claude", "hooks", "pre-tool-use.mjs")));
@@ -515,10 +519,10 @@ describe("scaffoldHooks", () => {
     scaffoldHooks(TEST_DIR);
     const result = scaffoldHooks(TEST_DIR);
     assert.equal(result.created.length, 0);
-    assert.equal(result.skipped.length, 7);
+    assert.equal(result.skipped.length, 8);
 
     const forced = scaffoldHooks(TEST_DIR, { force: true });
-    assert.equal(forced.created.length, 7);
+    assert.equal(forced.created.length, 8);
     assert.equal(forced.skipped.length, 0);
   });
 

@@ -199,7 +199,7 @@
       "confidence": "low",
       "highWater": null,
       "name": "src",
-      "qualifyingSourceCommits": 17,
+      "qualifyingSourceCommits": 19,
       "rebaseline": null
     },
     {
@@ -231,7 +231,7 @@
       "confidence": "low",
       "highWater": null,
       "name": "test",
-      "qualifyingSourceCommits": 14,
+      "qualifyingSourceCommits": 16,
       "rebaseline": null
     },
     {
@@ -260,13 +260,13 @@
         "path": ".claude/handbook.md"
       },
       {
-        "commits": 1,
-        "lines": 45,
+        "commits": 2,
+        "lines": 82,
         "path": ".claude/hooks/pre-tool-use.mjs"
       },
       {
-        "commits": 1,
-        "lines": 2,
+        "commits": 3,
+        "lines": 6,
         "path": ".claude/settings.json"
       },
       {
@@ -275,23 +275,23 @@
         "path": ".claude/workflows/full-treatment.md"
       },
       {
-        "commits": 2,
-        "lines": 40,
+        "commits": 3,
+        "lines": 64,
         "path": ".github/dependabot.yml"
       },
       {
-        "commits": 21,
-        "lines": 467,
+        "commits": 22,
+        "lines": 543,
         "path": ".github/workflows/ci.yml"
       },
       {
-        "commits": 1,
-        "lines": 14,
+        "commits": 2,
+        "lines": 18,
         "path": ".github/workflows/pages.yml"
       },
       {
-        "commits": 2,
-        "lines": 32,
+        "commits": 3,
+        "lines": 74,
         "path": ".github/workflows/release.yml"
       },
       {
@@ -310,8 +310,8 @@
         "path": ".polyglot-cache.json"
       },
       {
-        "commits": 11,
-        "lines": 216,
+        "commits": 15,
+        "lines": 249,
         "path": "CHANGELOG.md"
       },
       {
@@ -370,8 +370,8 @@
         "path": "SHIP_GATE.md"
       },
       {
-        "commits": 17,
-        "lines": 486,
+        "commits": 18,
+        "lines": 527,
         "path": "atlas/README.md"
       },
       {
@@ -380,23 +380,23 @@
         "path": "atlas/boundaries.yaml"
       },
       {
-        "commits": 17,
-        "lines": 1901,
+        "commits": 18,
+        "lines": 2177,
         "path": "atlas/page.json"
       },
       {
-        "commits": 17,
-        "lines": 16212,
+        "commits": 18,
+        "lines": 16865,
         "path": "atlas/statistics.json"
       },
       {
-        "commits": 17,
-        "lines": 21742,
+        "commits": 18,
+        "lines": 22342,
         "path": "atlas/structure.json"
       },
       {
-        "commits": 10,
-        "lines": 252,
+        "commits": 11,
+        "lines": 581,
         "path": "bin/roleos.mjs"
       },
       {
@@ -450,8 +450,8 @@
         "path": "dossier/data.js"
       },
       {
-        "commits": 5,
-        "lines": 217,
+        "commits": 6,
+        "lines": 231,
         "path": "dossier/dossier.html"
       },
       {
@@ -795,13 +795,18 @@
         "path": "dossier/tune-aptitudes.mjs"
       },
       {
-        "commits": 5,
-        "lines": 63,
+        "commits": 1,
+        "lines": 59,
+        "path": "eslint.config.js"
+      },
+      {
+        "commits": 10,
+        "lines": 1200,
         "path": "package-lock.json"
       },
       {
-        "commits": 7,
-        "lines": 23,
+        "commits": 12,
+        "lines": 42,
         "path": "package.json"
       },
       {
@@ -885,6 +890,11 @@
         "path": "site/src/styles/starlight-custom.css"
       },
       {
+        "commits": 1,
+        "lines": 2,
+        "path": "src/artifacts-cmd.mjs"
+      },
+      {
         "commits": 3,
         "lines": 105,
         "path": "src/artifacts.mjs"
@@ -896,7 +906,17 @@
       },
       {
         "commits": 1,
-        "lines": 6,
+        "lines": 2,
+        "path": "src/brainstorm-render.mjs"
+      },
+      {
+        "commits": 1,
+        "lines": 4,
+        "path": "src/brainstorm-roles.mjs"
+      },
+      {
+        "commits": 2,
+        "lines": 7,
         "path": "src/brainstorm.mjs"
       },
       {
@@ -916,6 +936,16 @@
       },
       {
         "commits": 1,
+        "lines": 61,
+        "path": "src/cli-args.mjs"
+      },
+      {
+        "commits": 1,
+        "lines": 2,
+        "path": "src/composite.mjs"
+      },
+      {
+        "commits": 1,
         "lines": 2,
         "path": "src/conflicts.mjs"
       },
@@ -925,13 +955,18 @@
         "path": "src/crew-cmd.mjs"
       },
       {
-        "commits": 3,
-        "lines": 28,
+        "commits": 1,
+        "lines": 2,
+        "path": "src/decompose.mjs"
+      },
+      {
+        "commits": 4,
+        "lines": 70,
         "path": "src/dispatch.mjs"
       },
       {
-        "commits": 2,
-        "lines": 7,
+        "commits": 3,
+        "lines": 11,
         "path": "src/entry.mjs"
       },
       {
@@ -940,18 +975,33 @@
         "path": "src/evidence.mjs"
       },
       {
-        "commits": 3,
-        "lines": 790,
-        "path": "src/hooks.mjs"
+        "commits": 1,
+        "lines": 34,
+        "path": "src/fs-utils.mjs"
       },
       {
         "commits": 2,
-        "lines": 486,
+        "lines": 512,
+        "path": "src/hook-utils.mjs"
+      },
+      {
+        "commits": 5,
+        "lines": 1680,
+        "path": "src/hooks.mjs"
+      },
+      {
+        "commits": 3,
+        "lines": 507,
         "path": "src/jury-cmd.mjs"
       },
       {
-        "commits": 4,
-        "lines": 137,
+        "commits": 1,
+        "lines": 2,
+        "path": "src/knowledge/retrieve-for-dispatch.mjs"
+      },
+      {
+        "commits": 5,
+        "lines": 218,
         "path": "src/mission-run.mjs"
       },
       {
@@ -970,28 +1020,38 @@
         "path": "src/packs.mjs"
       },
       {
-        "commits": 2,
-        "lines": 144,
+        "commits": 3,
+        "lines": 159,
         "path": "src/recipe-cmd.mjs"
       },
       {
-        "commits": 2,
-        "lines": 15,
-        "path": "src/route.mjs"
-      },
-      {
-        "commits": 5,
-        "lines": 57,
-        "path": "src/run-cmd.mjs"
-      },
-      {
-        "commits": 6,
-        "lines": 91,
-        "path": "src/run.mjs"
+        "commits": 1,
+        "lines": 4,
+        "path": "src/replan.mjs"
       },
       {
         "commits": 3,
-        "lines": 54,
+        "lines": 17,
+        "path": "src/route.mjs"
+      },
+      {
+        "commits": 6,
+        "lines": 65,
+        "path": "src/run-cmd.mjs"
+      },
+      {
+        "commits": 7,
+        "lines": 242,
+        "path": "src/run.mjs"
+      },
+      {
+        "commits": 1,
+        "lines": 3,
+        "path": "src/session.mjs"
+      },
+      {
+        "commits": 4,
+        "lines": 86,
         "path": "src/specialist-cmd.mjs"
       },
       {
@@ -1000,9 +1060,14 @@
         "path": "src/specialist/budget-consult.mjs"
       },
       {
-        "commits": 8,
-        "lines": 360,
+        "commits": 11,
+        "lines": 3591,
         "path": "src/specialist/capability-gate.mjs"
+      },
+      {
+        "commits": 1,
+        "lines": 126,
+        "path": "src/specialist/client.mjs"
       },
       {
         "commits": 2,
@@ -1010,13 +1075,13 @@
         "path": "src/specialist/conformance-consult.mjs"
       },
       {
-        "commits": 5,
-        "lines": 597,
+        "commits": 6,
+        "lines": 604,
         "path": "src/specialist/dispatch.mjs"
       },
       {
-        "commits": 1,
-        "lines": 38,
+        "commits": 2,
+        "lines": 40,
         "path": "src/specialist/drift.mjs"
       },
       {
@@ -1045,8 +1110,8 @@
         "path": "src/specialist/record.mjs"
       },
       {
-        "commits": 4,
-        "lines": 89,
+        "commits": 5,
+        "lines": 123,
         "path": "src/specialist/registry.mjs"
       },
       {
@@ -1055,9 +1120,19 @@
         "path": "src/specialist/shadow.mjs"
       },
       {
-        "commits": 2,
-        "lines": 56,
+        "commits": 3,
+        "lines": 84,
         "path": "src/specialist/state.mjs"
+      },
+      {
+        "commits": 1,
+        "lines": 2,
+        "path": "src/specialist/training-programs.mjs"
+      },
+      {
+        "commits": 1,
+        "lines": 131,
+        "path": "src/specialist/url-policy.mjs"
       },
       {
         "commits": 1,
@@ -1070,13 +1145,13 @@
         "path": "src/swarm-cmd.mjs"
       },
       {
-        "commits": 3,
-        "lines": 195,
+        "commits": 4,
+        "lines": 197,
         "path": "src/swarm/build-gate.mjs"
       },
       {
-        "commits": 1,
-        "lines": 7,
+        "commits": 2,
+        "lines": 11,
         "path": "src/swarm/domain-detect.mjs"
       },
       {
@@ -1091,12 +1166,27 @@
       },
       {
         "commits": 1,
-        "lines": 31,
-        "path": "src/verify-citations.mjs"
+        "lines": 4,
+        "path": "src/trial.mjs"
       },
       {
         "commits": 1,
-        "lines": 201,
+        "lines": 9,
+        "path": "src/types.d.ts"
+      },
+      {
+        "commits": 1,
+        "lines": 32,
+        "path": "src/verify-citations-cmd.mjs"
+      },
+      {
+        "commits": 2,
+        "lines": 142,
+        "path": "src/verify-citations.mjs"
+      },
+      {
+        "commits": 2,
+        "lines": 223,
         "path": "src/verify-claims-cmd.mjs"
       },
       {
@@ -1146,12 +1236,27 @@
       },
       {
         "commits": 1,
+        "lines": 4,
+        "path": "test/audit-p5.test.mjs"
+      },
+      {
+        "commits": 1,
+        "lines": 14,
+        "path": "test/brainstorm-golden-run.test.mjs"
+      },
+      {
+        "commits": 1,
+        "lines": 2,
+        "path": "test/brainstorm.test.mjs"
+      },
+      {
+        "commits": 1,
         "lines": 18,
         "path": "test/calibration.test.mjs"
       },
       {
-        "commits": 1,
-        "lines": 101,
+        "commits": 4,
+        "lines": 438,
         "path": "test/capability-gate.test.mjs"
       },
       {
@@ -1161,8 +1266,28 @@
       },
       {
         "commits": 1,
-        "lines": 199,
+        "lines": 101,
+        "path": "test/cli-args.test.mjs"
+      },
+      {
+        "commits": 1,
+        "lines": 49,
+        "path": "test/cli.test.mjs"
+      },
+      {
+        "commits": 1,
+        "lines": 51,
+        "path": "test/dispatch.test.mjs"
+      },
+      {
+        "commits": 2,
+        "lines": 211,
         "path": "test/dossier-accessibility.test.mjs"
+      },
+      {
+        "commits": 1,
+        "lines": 1,
+        "path": "test/evidence.test.mjs"
       },
       {
         "commits": 1,
@@ -1170,18 +1295,28 @@
         "path": "test/fuzz.test.js"
       },
       {
-        "commits": 1,
-        "lines": 106,
-        "path": "test/hooks.test.mjs"
+        "commits": 2,
+        "lines": 247,
+        "path": "test/hook-utils.test.mjs"
       },
       {
         "commits": 3,
-        "lines": 1323,
+        "lines": 197,
+        "path": "test/hooks.test.mjs"
+      },
+      {
+        "commits": 4,
+        "lines": 1333,
         "path": "test/jury.test.mjs"
       },
       {
         "commits": 1,
-        "lines": 996,
+        "lines": 2,
+        "path": "test/knowledge.test.mjs"
+      },
+      {
+        "commits": 2,
+        "lines": 998,
         "path": "test/learned-selection.test.mjs"
       },
       {
@@ -1190,28 +1325,53 @@
         "path": "test/live-tool-contracts.test.mjs"
       },
       {
-        "commits": 2,
-        "lines": 619,
-        "path": "test/recipe-card.test.mjs"
+        "commits": 1,
+        "lines": 4,
+        "path": "test/mission-trials.test.mjs"
       },
       {
         "commits": 1,
-        "lines": 194,
+        "lines": 2,
+        "path": "test/packs-cmd.test.mjs"
+      },
+      {
+        "commits": 3,
+        "lines": 621,
+        "path": "test/recipe-card.test.mjs"
+      },
+      {
+        "commits": 3,
+        "lines": 372,
         "path": "test/regression-capability-hook.test.mjs"
       },
       {
         "commits": 1,
-        "lines": 318,
+        "lines": 2,
+        "path": "test/regression-pack-steps.test.mjs"
+      },
+      {
+        "commits": 2,
+        "lines": 345,
         "path": "test/review-ui-a11y.test.mjs"
       },
       {
-        "commits": 1,
-        "lines": 10,
+        "commits": 2,
+        "lines": 12,
         "path": "test/run-cmd.test.mjs"
       },
       {
         "commits": 1,
-        "lines": 109,
+        "lines": 6,
+        "path": "test/run-trials.test.mjs"
+      },
+      {
+        "commits": 1,
+        "lines": 62,
+        "path": "test/run.test.mjs"
+      },
+      {
+        "commits": 2,
+        "lines": 176,
         "path": "test/site-a11y.test.mjs"
       },
       {
@@ -1221,12 +1381,27 @@
       },
       {
         "commits": 1,
-        "lines": 174,
+        "lines": 221,
+        "path": "test/specialist-client.test.mjs"
+      },
+      {
+        "commits": 1,
+        "lines": 4,
+        "path": "test/specialist-cmd.test.mjs"
+      },
+      {
+        "commits": 2,
+        "lines": 176,
         "path": "test/specialist-dispatch.test.mjs"
       },
       {
         "commits": 1,
-        "lines": 49,
+        "lines": 2,
+        "path": "test/specialist-field-log.test.mjs"
+      },
+      {
+        "commits": 2,
+        "lines": 51,
         "path": "test/specialist-record.test.mjs"
       },
       {
@@ -1235,18 +1410,23 @@
         "path": "test/specialist-registry.test.mjs"
       },
       {
-        "commits": 1,
-        "lines": 60,
+        "commits": 2,
+        "lines": 62,
         "path": "test/specialist-shadow.test.mjs"
       },
       {
-        "commits": 1,
-        "lines": 95,
+        "commits": 2,
+        "lines": 229,
         "path": "test/swarm-build-gate.test.mjs"
       },
       {
-        "commits": 2,
-        "lines": 522,
+        "commits": 1,
+        "lines": 135,
+        "path": "test/swarm-cmd.test.mjs"
+      },
+      {
+        "commits": 3,
+        "lines": 556,
         "path": "test/swarm-exit-condition.test.mjs"
       },
       {
@@ -1255,9 +1435,24 @@
         "path": "test/swarm-persist-bridge.test.mjs"
       },
       {
+        "commits": 1,
+        "lines": 2,
+        "path": "test/swarm.test.mjs"
+      },
+      {
         "commits": 2,
         "lines": 108,
         "path": "test/tool-constraints.test.mjs"
+      },
+      {
+        "commits": 1,
+        "lines": 1,
+        "path": "test/trial.test.mjs"
+      },
+      {
+        "commits": 1,
+        "lines": 86,
+        "path": "test/verify-citations.test.mjs"
       },
       {
         "commits": 2,
@@ -1410,14 +1605,19 @@
         "path": "tools/token-budget-dataset/harvester/scrub.py"
       },
       {
-        "commits": 1,
-        "lines": 240,
+        "commits": 2,
+        "lines": 303,
         "path": "tools/token-budget-dataset/review-ui/index.html"
       },
       {
         "commits": 13,
         "lines": 691,
         "path": "tools/token-budget-dataset/test_harvester.py"
+      },
+      {
+        "commits": 1,
+        "lines": 15,
+        "path": "tsconfig.json"
       }
     ]
   },
@@ -1425,9 +1625,9 @@
     "level": "low",
     "reason": "fewer than 25 source files reach 10 revisions in the window"
   },
-  "generatedAt": "2026-12-29T19:18:48.315Z",
+  "generatedAt": "2026-12-30T00:43:04.744Z",
   "generatedFrom": {
-    "commit": "b41c45e53bc219aaa945f6d25b48beffe1ea7ffa"
+    "commit": "1216949cbe6bfcad3888b6b8ccb969ff45689192"
   },
   "packageImports": {
     "filesWithLeftOutImports": 0,
@@ -1441,93 +1641,93 @@
     {
       "a": ".github/workflows/ci.yml",
       "b": "atlas/README.md",
-      "either": 19,
+      "either": 20,
       "shared": 10,
-      "strength": 0.526316
+      "strength": 0.5
     },
     {
       "a": ".github/workflows/ci.yml",
       "b": "atlas/page.json",
-      "either": 19,
+      "either": 20,
       "shared": 10,
-      "strength": 0.526316
+      "strength": 0.5
     },
     {
       "a": ".github/workflows/ci.yml",
       "b": "atlas/statistics.json",
-      "either": 19,
+      "either": 20,
       "shared": 10,
-      "strength": 0.526316
+      "strength": 0.5
     },
     {
       "a": ".github/workflows/ci.yml",
       "b": "atlas/structure.json",
-      "either": 19,
+      "either": 20,
       "shared": 10,
-      "strength": 0.526316
+      "strength": 0.5
+    },
+    {
+      "a": "CHANGELOG.md",
+      "b": "package-lock.json",
+      "either": 16,
+      "shared": 8,
+      "strength": 0.5
     },
     {
       "a": "CHANGELOG.md",
       "b": "package.json",
-      "either": 12,
-      "shared": 6,
-      "strength": 0.5
-    },
-    {
-      "a": "README.md",
-      "b": "package.json",
-      "either": 8,
-      "shared": 4,
-      "strength": 0.5
+      "either": 16,
+      "shared": 10,
+      "strength": 0.625
     },
     {
       "a": "atlas/README.md",
       "b": "atlas/page.json",
-      "either": 13,
-      "shared": 13,
+      "either": 14,
+      "shared": 14,
       "strength": 1
     },
     {
       "a": "atlas/README.md",
       "b": "atlas/statistics.json",
-      "either": 13,
-      "shared": 13,
+      "either": 14,
+      "shared": 14,
       "strength": 1
     },
     {
       "a": "atlas/README.md",
       "b": "atlas/structure.json",
-      "either": 13,
-      "shared": 13,
+      "either": 14,
+      "shared": 14,
       "strength": 1
     },
     {
       "a": "atlas/page.json",
       "b": "atlas/statistics.json",
-      "either": 13,
-      "shared": 13,
+      "either": 14,
+      "shared": 14,
       "strength": 1
     },
     {
       "a": "atlas/page.json",
       "b": "atlas/structure.json",
-      "either": 13,
-      "shared": 13,
+      "either": 14,
+      "shared": 14,
       "strength": 1
     },
     {
       "a": "atlas/statistics.json",
       "b": "atlas/structure.json",
-      "either": 13,
-      "shared": 13,
+      "either": 14,
+      "shared": 14,
       "strength": 1
     },
     {
       "a": "package-lock.json",
       "b": "package.json",
-      "either": 7,
-      "shared": 5,
-      "strength": 0.714286
+      "either": 11,
+      "shared": 9,
+      "strength": 0.818182
     }
   ],
   "parameters": {
@@ -1540,16 +1740,16 @@
     "floor": "fallen",
     "floorHeld": false,
     "floorTrigger": "revision-depth",
-    "headDate": "2026-12-29T14:15:10-05:00",
-    "inScopeFiles": 654,
+    "headDate": "2026-12-29T19:00:29-05:00",
+    "inScopeFiles": 664,
     "pinnedStart": null,
     "priorFloor": "fallen",
-    "qualifyingCommits": 60,
+    "qualifyingCommits": 66,
     "qualifyingMinimum": 30,
     "revisions": 5,
     "shared": 10,
     "sharedFloorUsed": 3,
-    "since": "2026-07-02T19:15:10.000Z",
+    "since": "2026-07-03T00:00:29.000Z",
     "sourceExtensions": [
       ".js",
       ".mjs",

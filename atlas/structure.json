@@ -1,7 +1,7 @@
 {
   "boundaries": [
     {
-      "dynamicReads": 1,
+      "dynamicReads": 0,
       "dynamicSpawns": 0,
       "dynamicSpawnsInTests": 0,
       "dynamicWrites": 0,
@@ -171,16 +171,17 @@
         {
           "failurePaths": [
             {
-              "kind": "catch",
-              "line": 15
+              "kind": "throw",
+              "line": 24
             },
             {
               "kind": "catch",
-              "line": 38
+              "line": 43
             }
           ],
-          "hash": "876475853acaf9a70907f8ece4f4ccbc26953be159391158f88883757bdd2859",
+          "hash": "67b088aa729b561b2599f21d0c60b4b28653576793d2691d25d8c3dd260d85d8",
           "importsFiles": [
+            "src/hook-utils.mjs",
             "src/hooks.mjs"
           ],
           "path": ".claude/hooks/pre-tool-use.mjs"
@@ -254,7 +255,7 @@
           "path": ".claude/schemas/task-packet.md"
         },
         {
-          "hash": "7cd1f9ada56dc6653711fec67066598e3292f589714f0142f1e95f42a75d7c5d",
+          "hash": "b04e015e794b435e780f7ff9701d51711cccfa234fa82d2f655de72665286a1c",
           "path": ".claude/settings.json"
         },
         {
@@ -341,19 +342,19 @@
       "externals": 0,
       "files": [
         {
-          "hash": "22a23913f2d58f01e7f9302cfb48fb86c0f8f614e1a2683505ef2c4a62747b90",
+          "hash": "63fbad49c08105b563a717a161ade550b0b470454ee6d987487ea5cb4415d178",
           "path": ".github/dependabot.yml"
         },
         {
-          "hash": "0e77c3d585177285a10d9366ee764671b9e468d53e81371e1c310bdb1a84e033",
+          "hash": "1c46e6584017814bbb3880ac3effa0fcb0bfd0f2ec04897e7ea40e6e845bca31",
           "path": ".github/workflows/ci.yml"
         },
         {
-          "hash": "b683014acbfe89c64586c093538dda4cb2917f9ee1bb8d31874ef4a2b76af478",
+          "hash": "3dc9541f9d6cbb3738a40663bf65b6b574d4a1a349b67d3349b70f7786c06de3",
           "path": ".github/workflows/pages.yml"
         },
         {
-          "hash": "177e791edfc8172aaaebb3146d0d27e2893e678f7d9f3e8c9f8dd9329ceae768",
+          "hash": "a68cc1eca9f61654127fbee649724ea8e94fb8b79071971903e2621cefef7b34",
           "path": ".github/workflows/release.yml"
         },
         {
@@ -437,10 +438,10 @@
             },
             {
               "kind": "catch",
-              "line": 351
+              "line": 352
             }
           ],
-          "hash": "ea3636f5c7747b13361145cb1d58728bab96f4a6b4dbaad357f139748e6e80b6",
+          "hash": "872fc8fbc04b9818e85c2c9013ad1ca72cfb28165e76dd94e48ec35202e5349f",
           "importsFiles": [
             "src/artifacts-cmd.mjs",
             "src/audit-cmd.mjs",
@@ -570,7 +571,7 @@
                     }
                   ],
                   "innerTruncated": true,
-                  "line": 145,
+                  "line": 129,
                   "name": "swarmCommand",
                   "target": {
                     "file": "src/swarm-cmd.mjs"
@@ -612,7 +613,7 @@
                       "via": "cmdStatus"
                     }
                   ],
-                  "line": 149,
+                  "line": 134,
                   "name": "auditCommand",
                   "target": {
                     "file": "src/audit-cmd.mjs"
@@ -622,7 +623,15 @@
                   "branch": "verb === \"specialist\"",
                   "inner": [
                     {
-                      "line": 101,
+                      "line": 416,
+                      "name": "parseCliArgs",
+                      "target": {
+                        "file": "src/cli-args.mjs"
+                      },
+                      "via": "parseArgs"
+                    },
+                    {
+                      "line": 102,
                       "name": "loadRegistry",
                       "target": {
                         "file": "src/specialist/registry.mjs"
@@ -630,7 +639,7 @@
                       "via": "listSpecialists"
                     },
                     {
-                      "line": 144,
+                      "line": 145,
                       "name": "loadState",
                       "target": {
                         "file": "src/specialist/state.mjs"
@@ -638,7 +647,7 @@
                       "via": "statusSpecialists"
                     },
                     {
-                      "line": 147,
+                      "line": 148,
                       "name": "emptyState",
                       "target": {
                         "file": "src/specialist/state.mjs"
@@ -646,7 +655,7 @@
                       "via": "statusSpecialists"
                     },
                     {
-                      "line": 157,
+                      "line": 158,
                       "name": "quotaStateFor",
                       "target": {
                         "file": "src/specialist/state.mjs"
@@ -654,7 +663,7 @@
                       "via": "statusSpecialists"
                     },
                     {
-                      "line": 158,
+                      "line": 159,
                       "name": "getHalt",
                       "target": {
                         "file": "src/specialist/state.mjs"
@@ -662,7 +671,7 @@
                       "via": "statusSpecialists"
                     },
                     {
-                      "line": 209,
+                      "line": 210,
                       "name": "parseRecipeCard",
                       "target": {
                         "file": "src/specialist/recipe-card.mjs"
@@ -670,7 +679,7 @@
                       "via": "registerSpecialist"
                     },
                     {
-                      "line": 219,
+                      "line": 220,
                       "name": "loadRegistry",
                       "target": {
                         "file": "src/specialist/registry.mjs"
@@ -678,7 +687,7 @@
                       "via": "registerSpecialist"
                     },
                     {
-                      "line": 225,
+                      "line": 226,
                       "name": "emptyRegistry",
                       "target": {
                         "file": "src/specialist/registry.mjs"
@@ -686,7 +695,15 @@
                       "via": "registerSpecialist"
                     },
                     {
-                      "line": 246,
+                      "line": 232,
+                      "name": "validateBackendUrl",
+                      "target": {
+                        "file": "src/specialist/url-policy.mjs"
+                      },
+                      "via": "registerSpecialist"
+                    },
+                    {
+                      "line": 251,
                       "name": "saveRegistry",
                       "target": {
                         "file": "src/specialist/registry.mjs"
@@ -694,32 +711,16 @@
                       "via": "registerSpecialist"
                     },
                     {
-                      "line": 249,
+                      "line": 254,
                       "name": "appendEvent",
                       "target": {
                         "file": "src/specialist/events.mjs"
                       },
                       "via": "registerSpecialist"
-                    },
-                    {
-                      "line": 296,
-                      "name": "loadRegistry",
-                      "target": {
-                        "file": "src/specialist/registry.mjs"
-                      },
-                      "via": "pointerSwap"
-                    },
-                    {
-                      "line": 318,
-                      "name": "saveRegistry",
-                      "target": {
-                        "file": "src/specialist/registry.mjs"
-                      },
-                      "via": "pointerSwap"
                     }
                   ],
                   "innerTruncated": true,
-                  "line": 153,
+                  "line": 139,
                   "name": "specialistCommand",
                   "target": {
                     "file": "src/specialist-cmd.mjs"
@@ -729,7 +730,15 @@
                   "branch": "verb === \"recipe\"",
                   "inner": [
                     {
-                      "line": 87,
+                      "line": 60,
+                      "name": "parseCliArgs",
+                      "target": {
+                        "file": "src/cli-args.mjs"
+                      },
+                      "via": "parseArgs"
+                    },
+                    {
+                      "line": 80,
                       "name": "recipeTemplate",
                       "target": {
                         "file": "src/specialist/recipe-card.mjs"
@@ -737,7 +746,7 @@
                       "via": "initCard"
                     },
                     {
-                      "line": 80,
+                      "line": 73,
                       "name": "parseRecipeCard",
                       "target": {
                         "file": "src/specialist/recipe-card.mjs"
@@ -745,7 +754,7 @@
                       "via": "readCard"
                     }
                   ],
-                  "line": 157,
+                  "line": 144,
                   "name": "recipeCommand",
                   "target": {
                     "file": "src/recipe-cmd.mjs"
@@ -755,7 +764,15 @@
                   "branch": "verb === \"jury\"",
                   "inner": [
                     {
-                      "line": 160,
+                      "line": 81,
+                      "name": "parseCliArgs",
+                      "target": {
+                        "file": "src/cli-args.mjs"
+                      },
+                      "via": "parseArgs"
+                    },
+                    {
+                      "line": 147,
                       "name": "parseValidation",
                       "target": {
                         "file": "src/specialist/jury.mjs"
@@ -763,7 +780,7 @@
                       "via": "loadValidation"
                     },
                     {
-                      "line": 429,
+                      "line": 416,
                       "name": "parseRecipeCard",
                       "target": {
                         "file": "src/specialist/recipe-card.mjs"
@@ -771,7 +788,7 @@
                       "via": "loadRecipes"
                     },
                     {
-                      "line": 332,
+                      "line": 319,
                       "name": "juryCheck",
                       "target": {
                         "file": "src/specialist/jury.mjs"
@@ -779,7 +796,7 @@
                       "via": "checkValidation"
                     },
                     {
-                      "line": 149,
+                      "line": 136,
                       "name": "DEFAULT_SEED",
                       "passed": true,
                       "target": {
@@ -788,7 +805,7 @@
                       "via": "selectionOpts"
                     },
                     {
-                      "line": 150,
+                      "line": 137,
                       "name": "DEFAULT_MAX_SIZE",
                       "passed": true,
                       "target": {
@@ -797,7 +814,7 @@
                       "via": "selectionOpts"
                     },
                     {
-                      "line": 151,
+                      "line": 138,
                       "name": "DEFAULT_BAGS",
                       "passed": true,
                       "target": {
@@ -806,7 +823,7 @@
                       "via": "selectionOpts"
                     },
                     {
-                      "line": 152,
+                      "line": 139,
                       "name": "DEFAULT_FOLDS",
                       "passed": true,
                       "target": {
@@ -815,7 +832,7 @@
                       "via": "selectionOpts"
                     },
                     {
-                      "line": 346,
+                      "line": 333,
                       "name": "jurySelect",
                       "target": {
                         "file": "src/specialist/jury.mjs"
@@ -823,7 +840,7 @@
                       "via": "selectPanel"
                     },
                     {
-                      "line": 365,
+                      "line": 352,
                       "name": "hashValidation",
                       "target": {
                         "file": "src/specialist/jury.mjs"
@@ -831,7 +848,7 @@
                       "via": "selectPanel"
                     },
                     {
-                      "line": 363,
+                      "line": 350,
                       "name": "buildPanelFile",
                       "target": {
                         "file": "src/specialist/jury.mjs"
@@ -839,23 +856,16 @@
                       "via": "selectPanel"
                     },
                     {
-                      "line": 457,
+                      "line": 444,
                       "name": "parsePanel",
-                      "target": {
-                        "file": "src/specialist/jury.mjs"
-                      },
-                      "via": "scoreNew"
-                    },
-                    {
-                      "line": 460,
-                      "name": "scoreItems",
                       "target": {
                         "file": "src/specialist/jury.mjs"
                       },
                       "via": "scoreNew"
                     }
                   ],
-                  "line": 161,
+                  "innerTruncated": true,
+                  "line": 149,
                   "name": "juryCommand",
                   "target": {
                     "file": "src/jury-cmd.mjs"
@@ -900,7 +910,7 @@
                       }
                     }
                   ],
-                  "line": 165,
+                  "line": 154,
                   "name": "calibrationCommand",
                   "target": {
                     "file": "src/calibration-cmd.mjs"
@@ -925,7 +935,7 @@
       "testRunners": [
         "node --test"
       ],
-      "testedBy": 14,
+      "testedBy": 15,
       "testedThroughSpawn": true,
       "unresolvedSites": 0
     },
@@ -1078,7 +1088,7 @@
           "path": "dossier/data.js"
         },
         {
-          "hash": "8aac933dc73b2505a698a6384e55b785b8d754f4d968aba896c5b56af3ecb9d3",
+          "hash": "3ce9f5b7a36db669d90960c00c5c08accc3f5359e7f371f426dc6145f3c55dc1",
           "path": "dossier/dossier.html"
         },
         {
@@ -2061,7 +2071,7 @@
           "path": "AUDIT-TESTS-all-components.md"
         },
         {
-          "hash": "3ddfd59c38f1c9f729432481bce64cb9e5ffaf835498b0f3fbfd80281fbce0a2",
+          "hash": "3be1d558b987b97cb850b53b5157e7fd734e4b714a3376d23ec9bd7cf1ab6c8a",
           "path": "CHANGELOG.md"
         },
         {
@@ -2121,12 +2131,40 @@
           "path": "codecov.yml"
         },
         {
-          "hash": "581fd05d24de757451f63dc8ec60f2a2435c7cf948619a6115aa01e5240d3469",
+          "hash": "7024a5a45ac97166c25cf9d648ddfe24e09ff2e2a9def0c716b3c603e224c00b",
+          "importNames": [
+            {
+              "form": "import",
+              "line": 1,
+              "names": [
+                {
+                  "name": "default"
+                }
+              ],
+              "purl": "pkg:npm/%40eslint/js",
+              "specifier": "@eslint/js",
+              "typeOnly": false
+            }
+          ],
+          "packages": [
+            {
+              "manifest": "package.json",
+              "purl": "pkg:npm/%40eslint/js"
+            }
+          ],
+          "path": "eslint.config.js"
+        },
+        {
+          "hash": "fcbddff059ed43f7561cbc6bc11f364ca1c933c88b6123e85b80995c32d6c404",
           "path": "package-lock.json"
         },
         {
-          "hash": "05221e6915f154bd001b0086959c88c164a2d6f7ad8989535f84e1cc8bd33c5b",
+          "hash": "a5a52f0b4ef8dba5cd7a25a294a1d4f75a13ea1d47025b5bc59cbdd0fb320862",
           "path": "package.json"
+        },
+        {
+          "hash": "33122a52daa98219a7fa25c82146c71eff90717d8a7a721810f69869feccd8be",
+          "path": "tsconfig.json"
         }
       ],
       "globs": [
@@ -2521,10 +2559,10 @@
       "unresolvedSites": 0
     },
     {
-      "dynamicReads": 7,
+      "dynamicReads": 9,
       "dynamicSpawns": 8,
       "dynamicSpawnsInTests": 0,
-      "dynamicWrites": 0,
+      "dynamicWrites": 1,
       "entryPoints": [],
       "externals": 0,
       "files": [
@@ -2536,45 +2574,45 @@
             {
               "in": "artifactsCommand",
               "kind": "throw",
-              "line": 42
+              "line": 40
             },
             {
               "in": "runShow",
               "kind": "throw",
-              "line": 65
+              "line": 63
             },
             {
               "in": "runShow",
               "kind": "throw",
-              "line": 74
+              "line": 72
             },
             {
               "in": "runValidate",
               "kind": "throw",
-              "line": 97
+              "line": 95
             },
             {
               "in": "runValidate",
               "kind": "throw",
-              "line": 109
+              "line": 107
             },
             {
               "in": "runValidate",
               "kind": "throw",
-              "line": 116
+              "line": 114
             },
             {
               "in": "runChain",
               "kind": "throw",
-              "line": 134
+              "line": 132
             },
             {
               "in": "runChain",
               "kind": "throw",
-              "line": 142
+              "line": 140
             }
           ],
-          "hash": "45a8474a462cf7e0b239a95369ccf8948e8a6963632393b88c016cac7c9f4830",
+          "hash": "323d02493f77e9d113b1a2fe16dde5a48312f080c04e9c07bcda069e3acefc9d",
           "importsFiles": [
             "src/artifacts.mjs"
           ],
@@ -2736,7 +2774,7 @@
             "validateRenderFormat",
             "validateRenderedText"
           ],
-          "hash": "b0963d78bbed23cbde30db971f8fa226f85e6f084e342a5b65bb8549ef0bcb22",
+          "hash": "892779d645b2b1f50d14128c54e10fbc8e23008b73bda64b75d249b12d16726a",
           "path": "src/brainstorm-render.mjs"
         },
         {
@@ -2753,7 +2791,7 @@
             "validateRoleBoundary",
             "validateRoleNativeOutput"
           ],
-          "hash": "1acfe336859d652b75d184ea5c110e6743840306338b6a88d97bb33df55c554f",
+          "hash": "762e0844d0ac039d422adc231ee78e29820e70c811c439f9653d3c150f3cd735",
           "path": "src/brainstorm-roles.mjs"
         },
         {
@@ -2769,7 +2807,7 @@
             "validateScoutFinding",
             "validateSynthesisReport"
           ],
-          "hash": "70fd53f70aa063ac286d496aed23e9b98d109d0836093b1ed96cdd6b86be4266",
+          "hash": "af744ffd9f8cfe73e440d2e6179be21581f026dc2ee0420836d33862474f073b",
           "path": "src/brainstorm.mjs"
         },
         {
@@ -2939,6 +2977,13 @@
         },
         {
           "exports": [
+            "parseCliArgs"
+          ],
+          "hash": "5b21757704eb42c9ec1990f66dea2176b7313f8e67046297839fcf7461dd9be7",
+          "path": "src/cli-args.mjs"
+        },
+        {
+          "exports": [
             "advance",
             "blockChild",
             "completeChild",
@@ -2951,7 +2996,7 @@
             "startChild",
             "synthesize"
           ],
-          "hash": "c850eb728a97db792714cf662fd46736d141c415c9d316233c79fe34890d795e",
+          "hash": "44a48c9c34fb7f97e4b7d22d052e4786a0260f27cd6d0db91aea957d80a726e4",
           "path": "src/composite.mjs"
         },
         {
@@ -3014,10 +3059,7 @@
             "getNextChild",
             "updateChildStatus"
           ],
-          "hash": "6f890b1e242680cf5e856d264d4fdfcdc4b59f94ad5bb6f94a9a4e8a370953bf",
-          "importsFiles": [
-            "src/packs.mjs"
-          ],
+          "hash": "3f477c966051a276572fac16c58c38433c7f31e1d962e8c6cb6bd44ce7bf7bc3",
           "path": "src/decompose.mjs"
         },
         {
@@ -3033,35 +3075,46 @@
             {
               "in": "updateStepState",
               "kind": "throw",
-              "line": 153
+              "line": 156
             },
             {
               "in": "updateStepState",
               "kind": "throw",
-              "line": 154
+              "line": 157
+            },
+            {
+              "in": "saveManifest",
+              "kind": "throw",
+              "line": 279
             },
             {
               "in": "loadManifest",
               "kind": "catch",
-              "line": 265
+              "line": 295
             },
             {
               "in": "loadManifest",
               "kind": "throw",
-              "line": 270
+              "line": 300
             }
           ],
-          "hash": "e49fd0a6007f6f1e26bc4eba9dad2442010f1fe0a30c4eee9cc5a95e2b08a772",
+          "hash": "951efbe0ed8d3fa70bce5d41cf0fd87982c72435e35923c3fa82f15f42a63d58",
           "importOrder": [
             "src/escalation.mjs",
             "src/tool-profiles.mjs",
             "src/knowledge/render-knowledge-block.mjs",
-            "src/dossier-block.mjs"
+            "src/dossier-block.mjs",
+            "src/run.mjs",
+            "src/hooks.mjs",
+            "src/fs-utils.mjs"
           ],
           "importsFiles": [
             "src/dossier-block.mjs",
             "src/escalation.mjs",
+            "src/fs-utils.mjs",
+            "src/hooks.mjs",
             "src/knowledge/render-knowledge-block.mjs",
+            "src/run.mjs",
             "src/tool-profiles.mjs"
           ],
           "path": "src/dispatch.mjs"
@@ -3107,7 +3160,7 @@
             "decideEntry",
             "formatEntryDecision"
           ],
-          "hash": "2d205d905adc4666c532ac352828e0541fcfda49508b3bf960a382d7964ef7dc",
+          "hash": "b39a9a15a61ffd185ed537b32d907bb3fc693d81ae583361c1cef50d1cfe7c30",
           "importOrder": [
             "src/mission.mjs",
             "src/packs.mjs",
@@ -3145,19 +3198,163 @@
         },
         {
           "exports": [
+            "atomicWriteFile",
             "copyDirSafe",
             "readFileSafe",
             "writeFileSafe"
           ],
           "failurePaths": [
             {
+              "in": "atomicWriteFile",
+              "kind": "catch",
+              "line": 18
+            },
+            {
+              "in": "atomicWriteFile",
+              "kind": "catch",
+              "line": 23
+            },
+            {
+              "in": "atomicWriteFile",
+              "kind": "catch",
+              "line": 26
+            },
+            {
+              "in": "atomicWriteFile",
+              "kind": "throw",
+              "line": 29
+            },
+            {
               "in": "copyDirSafe",
               "kind": "throw",
-              "line": 16
+              "line": 46
             }
           ],
-          "hash": "718349ef414e15b798c0146290e4403035cbfa0779f0db1e5d280d228b9a6842",
+          "hash": "a69d31842296a56437bdbb23145e8e6f87e51e62ba7ee62e5d6e092fd31d0ff9",
           "path": "src/fs-utils.mjs"
+        },
+        {
+          "exports": [
+            "atomicWriteFileSync",
+            "computeSessionStateMac",
+            "defaultSessionState",
+            "readHookStdin",
+            "readVerifiedSessionState",
+            "resolveStateSecret",
+            "signSessionState",
+            "verifySessionStateIntegrity",
+            "warnOnce",
+            "writeVerifiedSessionState"
+          ],
+          "failurePaths": [
+            {
+              "in": "atomicWriteFileSync",
+              "kind": "catch",
+              "line": 61
+            },
+            {
+              "in": "atomicWriteFileSync",
+              "kind": "catch",
+              "line": 65
+            },
+            {
+              "in": "atomicWriteFileSync",
+              "kind": "catch",
+              "line": 68
+            },
+            {
+              "in": "atomicWriteFileSync",
+              "kind": "throw",
+              "line": 71
+            },
+            {
+              "in": "warnOnce",
+              "kind": "catch",
+              "line": 91
+            },
+            {
+              "in": "readHookStdin",
+              "kind": "catch",
+              "line": 108
+            },
+            {
+              "in": "readHookStdin",
+              "kind": "catch",
+              "line": 120
+            },
+            {
+              "in": "ensurePrivateKeyDir",
+              "kind": "catch",
+              "line": 137
+            },
+            {
+              "in": "ensurePrivateKeyDir",
+              "kind": "catch",
+              "line": 143
+            },
+            {
+              "in": "ensurePrivateKeyDir",
+              "kind": "catch",
+              "line": 150
+            },
+            {
+              "in": "ensurePrivateKeyDir",
+              "kind": "catch",
+              "line": 162
+            },
+            {
+              "in": "readValidatedKeyFile",
+              "kind": "catch",
+              "line": 174
+            },
+            {
+              "in": "readValidatedKeyFile",
+              "kind": "catch",
+              "line": 196
+            },
+            {
+              "in": "readValidatedKeyFile",
+              "kind": "catch",
+              "line": 202
+            },
+            {
+              "in": "createValidatedKeyFile",
+              "kind": "catch",
+              "line": 221
+            },
+            {
+              "in": "createValidatedKeyFile",
+              "kind": "catch",
+              "line": 230
+            },
+            {
+              "in": "resolveStateSecret",
+              "kind": "catch",
+              "line": 266
+            },
+            {
+              "in": "resolveStateSecret",
+              "kind": "catch",
+              "line": 288
+            },
+            {
+              "in": "resolveStateSecret",
+              "kind": "catch",
+              "line": 296
+            },
+            {
+              "in": "readVerifiedSessionState",
+              "kind": "catch",
+              "line": 399
+            },
+            {
+              "in": "readVerifiedSessionState",
+              "kind": "catch",
+              "line": 415
+            }
+          ],
+          "hash": "0c72d1303f89cf2676e0292ab351cdd5b1b27a9769099adb66d89ccf672f1c79",
+          "path": "src/hook-utils.mjs"
         },
         {
           "exports": [
@@ -3172,70 +3369,59 @@
             "onSessionStart",
             "onStop",
             "onSubagentStart",
+            "readSessionState",
             "saveSessionState",
-            "scaffoldHooks"
+            "scaffoldHooks",
+            "syncActiveRole"
           ],
           "failurePaths": [
             {
-              "in": "warnOnce",
+              "in": "readSessionState",
               "kind": "catch",
-              "line": 122
-            },
-            {
-              "in": "getSessionState",
-              "kind": "catch",
-              "line": 150
-            },
-            {
-              "in": "getSessionState",
-              "kind": "catch",
-              "line": 168
+              "line": 129
             },
             {
               "in": "saveSessionState",
               "kind": "catch",
-              "line": 192
+              "line": 204
             },
             {
-              "in": "saveSessionState",
+              "in": "onPromptSubmit",
               "kind": "catch",
-              "line": 193
-            },
-            {
-              "in": "saveSessionState",
-              "kind": "throw",
-              "line": 194
-            },
-            {
-              "in": "saveSessionState",
-              "kind": "catch",
-              "line": 203
+              "line": 320
             },
             {
               "in": "loadToolContracts",
               "kind": "catch",
-              "line": 290
+              "line": 345
             },
             {
               "in": "loadToolContracts",
               "kind": "catch",
-              "line": 303
+              "line": 358
             },
             {
               "in": "conformanceAdvisory",
               "kind": "catch",
-              "line": 352
+              "line": 401
+            },
+            {
+              "in": "onPreToolUse",
+              "kind": "catch",
+              "line": 460
             }
           ],
-          "hash": "248947ace1587094864e356e9cfe3e65514fb5c050938a642c43f8d9207a8eca",
+          "hash": "9ed13c1bb49579cb75e1141af0cc96f18de4c0dd14e9a9e73675421435adc1c0",
           "importOrder": [
-            "src/specialist/conformance-consult.mjs",
+            "src/specialist/conformance-floor.mjs",
             "src/specialist/capability-gate.mjs",
+            "src/hook-utils.mjs",
             "src/tool-profiles.mjs"
           ],
           "importsFiles": [
+            "src/hook-utils.mjs",
             "src/specialist/capability-gate.mjs",
-            "src/specialist/conformance-consult.mjs",
+            "src/specialist/conformance-floor.mjs",
             "src/tool-profiles.mjs"
           ],
           "path": "src/hooks.mjs"
@@ -3260,41 +3446,42 @@
             {
               "in": "throwUsage",
               "kind": "throw",
-              "line": 101
+              "line": 88
             },
             {
               "in": "failParse",
               "kind": "throw",
-              "line": 108
+              "line": 95
             },
             {
               "in": "readJson",
               "kind": "catch",
-              "line": 117
+              "line": 104
             },
             {
               "in": "readJson",
               "kind": "catch",
-              "line": 122
+              "line": 109
             },
             {
               "in": "selectPanel",
               "kind": "catch",
-              "line": 376
+              "line": 363
             },
             {
               "in": "failRecipe",
               "kind": "throw",
-              "line": 400
+              "line": 387
             },
             {
               "in": "loadRecipes",
               "kind": "catch",
-              "line": 423
+              "line": 410
             }
           ],
-          "hash": "055eebd96942c440cf070e6bf9757491af9da621a0db3e93d4a4564c7e2f9ad4",
+          "hash": "6eadd0a0943622f25db5b94c7ee23c0c7bd03b832194d79026b8690cb2a1ef5b",
           "importsFiles": [
+            "src/cli-args.mjs",
             "src/specialist/jury.mjs",
             "src/specialist/recipe-card.mjs"
           ],
@@ -3303,7 +3490,15 @@
             {
               "calls": [
                 {
-                  "line": 160,
+                  "line": 81,
+                  "name": "parseCliArgs",
+                  "target": {
+                    "file": "src/cli-args.mjs"
+                  },
+                  "via": "parseArgs"
+                },
+                {
+                  "line": 147,
                   "name": "parseValidation",
                   "target": {
                     "file": "src/specialist/jury.mjs"
@@ -3311,7 +3506,7 @@
                   "via": "loadValidation"
                 },
                 {
-                  "line": 429,
+                  "line": 416,
                   "name": "parseRecipeCard",
                   "target": {
                     "file": "src/specialist/recipe-card.mjs"
@@ -3319,7 +3514,7 @@
                   "via": "loadRecipes"
                 },
                 {
-                  "line": 332,
+                  "line": 319,
                   "name": "juryCheck",
                   "target": {
                     "file": "src/specialist/jury.mjs"
@@ -3327,7 +3522,7 @@
                   "via": "checkValidation"
                 },
                 {
-                  "line": 149,
+                  "line": 136,
                   "name": "DEFAULT_SEED",
                   "passed": true,
                   "target": {
@@ -3336,7 +3531,7 @@
                   "via": "selectionOpts"
                 },
                 {
-                  "line": 150,
+                  "line": 137,
                   "name": "DEFAULT_MAX_SIZE",
                   "passed": true,
                   "target": {
@@ -3345,7 +3540,7 @@
                   "via": "selectionOpts"
                 },
                 {
-                  "line": 151,
+                  "line": 138,
                   "name": "DEFAULT_BAGS",
                   "passed": true,
                   "target": {
@@ -3354,7 +3549,7 @@
                   "via": "selectionOpts"
                 },
                 {
-                  "line": 152,
+                  "line": 139,
                   "name": "DEFAULT_FOLDS",
                   "passed": true,
                   "target": {
@@ -3363,7 +3558,7 @@
                   "via": "selectionOpts"
                 },
                 {
-                  "line": 346,
+                  "line": 333,
                   "name": "jurySelect",
                   "target": {
                     "file": "src/specialist/jury.mjs"
@@ -3371,7 +3566,7 @@
                   "via": "selectPanel"
                 },
                 {
-                  "line": 365,
+                  "line": 352,
                   "name": "hashValidation",
                   "target": {
                     "file": "src/specialist/jury.mjs"
@@ -3379,7 +3574,7 @@
                   "via": "selectPanel"
                 },
                 {
-                  "line": 363,
+                  "line": 350,
                   "name": "buildPanelFile",
                   "target": {
                     "file": "src/specialist/jury.mjs"
@@ -3387,7 +3582,7 @@
                   "via": "selectPanel"
                 },
                 {
-                  "line": 457,
+                  "line": 444,
                   "name": "parsePanel",
                   "target": {
                     "file": "src/specialist/jury.mjs"
@@ -3395,7 +3590,7 @@
                   "via": "scoreNew"
                 },
                 {
-                  "line": 460,
+                  "line": 447,
                   "name": "scoreItems",
                   "target": {
                     "file": "src/specialist/jury.mjs"
@@ -3411,7 +3606,22 @@
             {
               "calls": [
                 {
-                  "line": 149,
+                  "line": 81,
+                  "name": "parseCliArgs",
+                  "target": {
+                    "file": "src/cli-args.mjs"
+                  }
+                }
+              ],
+              "exported": false,
+              "invokedAtTopLevel": false,
+              "isDefaultExport": false,
+              "name": "parseArgs"
+            },
+            {
+              "calls": [
+                {
+                  "line": 136,
                   "name": "DEFAULT_SEED",
                   "passed": true,
                   "target": {
@@ -3419,7 +3629,7 @@
                   }
                 },
                 {
-                  "line": 150,
+                  "line": 137,
                   "name": "DEFAULT_MAX_SIZE",
                   "passed": true,
                   "target": {
@@ -3427,7 +3637,7 @@
                   }
                 },
                 {
-                  "line": 151,
+                  "line": 138,
                   "name": "DEFAULT_BAGS",
                   "passed": true,
                   "target": {
@@ -3435,7 +3645,7 @@
                   }
                 },
                 {
-                  "line": 152,
+                  "line": 139,
                   "name": "DEFAULT_FOLDS",
                   "passed": true,
                   "target": {
@@ -3451,7 +3661,7 @@
             {
               "calls": [
                 {
-                  "line": 160,
+                  "line": 147,
                   "name": "parseValidation",
                   "target": {
                     "file": "src/specialist/jury.mjs"
@@ -3466,7 +3676,15 @@
             {
               "calls": [
                 {
-                  "line": 160,
+                  "line": 81,
+                  "name": "parseCliArgs",
+                  "target": {
+                    "file": "src/cli-args.mjs"
+                  },
+                  "via": "parseArgs"
+                },
+                {
+                  "line": 147,
                   "name": "parseValidation",
                   "target": {
                     "file": "src/specialist/jury.mjs"
@@ -3474,7 +3692,7 @@
                   "via": "loadValidation"
                 },
                 {
-                  "line": 429,
+                  "line": 416,
                   "name": "parseRecipeCard",
                   "target": {
                     "file": "src/specialist/recipe-card.mjs"
@@ -3482,7 +3700,7 @@
                   "via": "loadRecipes"
                 },
                 {
-                  "line": 332,
+                  "line": 319,
                   "name": "juryCheck",
                   "target": {
                     "file": "src/specialist/jury.mjs"
@@ -3497,7 +3715,15 @@
             {
               "calls": [
                 {
-                  "line": 160,
+                  "line": 81,
+                  "name": "parseCliArgs",
+                  "target": {
+                    "file": "src/cli-args.mjs"
+                  },
+                  "via": "parseArgs"
+                },
+                {
+                  "line": 147,
                   "name": "parseValidation",
                   "target": {
                     "file": "src/specialist/jury.mjs"
@@ -3505,7 +3731,7 @@
                   "via": "loadValidation"
                 },
                 {
-                  "line": 149,
+                  "line": 136,
                   "name": "DEFAULT_SEED",
                   "passed": true,
                   "target": {
@@ -3514,7 +3740,7 @@
                   "via": "selectionOpts"
                 },
                 {
-                  "line": 150,
+                  "line": 137,
                   "name": "DEFAULT_MAX_SIZE",
                   "passed": true,
                   "target": {
@@ -3523,7 +3749,7 @@
                   "via": "selectionOpts"
                 },
                 {
-                  "line": 151,
+                  "line": 138,
                   "name": "DEFAULT_BAGS",
                   "passed": true,
                   "target": {
@@ -3532,7 +3758,7 @@
                   "via": "selectionOpts"
                 },
                 {
-                  "line": 152,
+                  "line": 139,
                   "name": "DEFAULT_FOLDS",
                   "passed": true,
                   "target": {
@@ -3541,7 +3767,7 @@
                   "via": "selectionOpts"
                 },
                 {
-                  "line": 429,
+                  "line": 416,
                   "name": "parseRecipeCard",
                   "target": {
                     "file": "src/specialist/recipe-card.mjs"
@@ -3549,21 +3775,21 @@
                   "via": "loadRecipes"
                 },
                 {
-                  "line": 346,
+                  "line": 333,
                   "name": "jurySelect",
                   "target": {
                     "file": "src/specialist/jury.mjs"
                   }
                 },
                 {
-                  "line": 365,
+                  "line": 352,
                   "name": "hashValidation",
                   "target": {
                     "file": "src/specialist/jury.mjs"
                   }
                 },
                 {
-                  "line": 363,
+                  "line": 350,
                   "name": "buildPanelFile",
                   "target": {
                     "file": "src/specialist/jury.mjs"
@@ -3578,7 +3804,7 @@
             {
               "calls": [
                 {
-                  "line": 429,
+                  "line": 416,
                   "name": "parseRecipeCard",
                   "target": {
                     "file": "src/specialist/recipe-card.mjs"
@@ -3593,14 +3819,22 @@
             {
               "calls": [
                 {
-                  "line": 457,
+                  "line": 81,
+                  "name": "parseCliArgs",
+                  "target": {
+                    "file": "src/cli-args.mjs"
+                  },
+                  "via": "parseArgs"
+                },
+                {
+                  "line": 444,
                   "name": "parsePanel",
                   "target": {
                     "file": "src/specialist/jury.mjs"
                   }
                 },
                 {
-                  "line": 160,
+                  "line": 147,
                   "name": "parseValidation",
                   "target": {
                     "file": "src/specialist/jury.mjs"
@@ -3608,7 +3842,7 @@
                   "via": "loadValidation"
                 },
                 {
-                  "line": 460,
+                  "line": 447,
                   "name": "scoreItems",
                   "target": {
                     "file": "src/specialist/jury.mjs"
@@ -3706,7 +3940,7 @@
             "isKnowledgeConfigured",
             "retrieveForDispatch"
           ],
-          "hash": "2edf5d56fed1384b5f7c0112fc08f0f17dc64952208fb27507b6011b93f9dc05",
+          "hash": "ebbd7985c26ba27d3c76ef41248c4893cf7414a74c1032d1dc63697f06192dfe",
           "importOrder": [
             "src/knowledge/resolve-overlay.mjs",
             "src/knowledge/fallback-policy.mjs"
@@ -3755,6 +3989,7 @@
             "buildDynamicSteps",
             "buildSwarmSteps",
             "completeStep",
+            "completeStepAsync",
             "createRun",
             "failStep",
             "formatCompletionReport",
@@ -3763,54 +3998,58 @@
             "getRunPosition",
             "recordEscalation",
             "runCompletionGates",
+            "runCompletionGatesAsync",
             "startNextStep"
           ],
           "failurePaths": [
             {
               "in": "createRun",
               "kind": "throw",
-              "line": 68
+              "line": 67
             },
             {
               "in": "createRun",
               "kind": "throw",
-              "line": 73
+              "line": 72
             },
             {
               "in": "assertGateApproval",
               "kind": "throw",
-              "line": 325
+              "line": 324
             },
             {
               "in": "completeStep",
               "kind": "throw",
-              "line": 372
+              "line": 419
+            },
+            {
+              "in": "completeStepAsync",
+              "kind": "throw",
+              "line": 438
             },
             {
               "in": "failStep",
               "kind": "throw",
-              "line": 410
+              "line": 455
             },
             {
               "in": "failStep",
               "kind": "throw",
-              "line": 415
+              "line": 460
             }
           ],
-          "hash": "e878bdb8fc0fb3ed4ae6cd87ab61973975090ccd8206ac4fa2a5dda2a80fd164",
+          "hash": "62675cf798a958fb10fc5d6dc4e40293f70e19ce39a3a5d81abe008b1a1034df",
           "importOrder": [
             "src/mission.mjs",
             "src/artifacts.mjs",
             "src/swarm/build-gate.mjs",
             "src/swarm/exit-condition.mjs",
-            "src/state-machine.mjs",
             "src/calibration.mjs"
           ],
           "importsFiles": [
             "src/artifacts.mjs",
             "src/calibration.mjs",
             "src/mission.mjs",
-            "src/state-machine.mjs",
             "src/swarm/build-gate.mjs",
             "src/swarm/exit-condition.mjs"
           ],
@@ -3946,11 +4185,12 @@
             {
               "in": "throwUsage",
               "kind": "throw",
-              "line": 74
+              "line": 67
             }
           ],
-          "hash": "c728d06589010acbf97bce2537ec06afb322aeb535f46223a52f021e9ee328bc",
+          "hash": "3ef705110dd5b333b721c1b7658bf680e1aa4d47630d926b174736ffbb86bf2d",
           "importsFiles": [
+            "src/cli-args.mjs",
             "src/specialist/recipe-card.mjs"
           ],
           "path": "src/recipe-cmd.mjs",
@@ -3958,7 +4198,15 @@
             {
               "calls": [
                 {
-                  "line": 87,
+                  "line": 60,
+                  "name": "parseCliArgs",
+                  "target": {
+                    "file": "src/cli-args.mjs"
+                  },
+                  "via": "parseArgs"
+                },
+                {
+                  "line": 80,
                   "name": "recipeTemplate",
                   "target": {
                     "file": "src/specialist/recipe-card.mjs"
@@ -3966,7 +4214,7 @@
                   "via": "initCard"
                 },
                 {
-                  "line": 80,
+                  "line": 73,
                   "name": "parseRecipeCard",
                   "target": {
                     "file": "src/specialist/recipe-card.mjs"
@@ -3982,7 +4230,22 @@
             {
               "calls": [
                 {
-                  "line": 80,
+                  "line": 60,
+                  "name": "parseCliArgs",
+                  "target": {
+                    "file": "src/cli-args.mjs"
+                  }
+                }
+              ],
+              "exported": false,
+              "invokedAtTopLevel": false,
+              "isDefaultExport": false,
+              "name": "parseArgs"
+            },
+            {
+              "calls": [
+                {
+                  "line": 73,
                   "name": "parseRecipeCard",
                   "target": {
                     "file": "src/specialist/recipe-card.mjs"
@@ -3997,7 +4260,15 @@
             {
               "calls": [
                 {
-                  "line": 87,
+                  "line": 60,
+                  "name": "parseCliArgs",
+                  "target": {
+                    "file": "src/cli-args.mjs"
+                  },
+                  "via": "parseArgs"
+                },
+                {
+                  "line": 80,
                   "name": "recipeTemplate",
                   "target": {
                     "file": "src/specialist/recipe-card.mjs"
@@ -4012,7 +4283,15 @@
             {
               "calls": [
                 {
-                  "line": 80,
+                  "line": 60,
+                  "name": "parseCliArgs",
+                  "target": {
+                    "file": "src/cli-args.mjs"
+                  },
+                  "via": "parseArgs"
+                },
+                {
+                  "line": 73,
                   "name": "parseRecipeCard",
                   "target": {
                     "file": "src/specialist/recipe-card.mjs"
@@ -4028,7 +4307,15 @@
             {
               "calls": [
                 {
-                  "line": 80,
+                  "line": 60,
+                  "name": "parseCliArgs",
+                  "target": {
+                    "file": "src/cli-args.mjs"
+                  },
+                  "via": "parseArgs"
+                },
+                {
+                  "line": 73,
                   "name": "parseRecipeCard",
                   "target": {
                     "file": "src/specialist/recipe-card.mjs"
@@ -4057,7 +4344,7 @@
               "line": 35
             }
           ],
-          "hash": "dc6d1b8c6f0ae749a6713e3881c8261015b8f11215bbc0705ca97c5ed39554d0",
+          "hash": "619a48e7e51d94113b51f06f4fb20d698b56cbe185d4c9ac6945e80b460cb3e3",
           "importsFiles": [
             "src/composite.mjs"
           ],
@@ -4128,7 +4415,7 @@
               "line": 665
             }
           ],
-          "hash": "ef6cebaebda797230206ae151db15a94e2879cece5fb99074ea3a33a92466d00",
+          "hash": "4789e9c72d75a23f3d997eea7f406172115b088ebecf244702c05bd149fffb4d",
           "importOrder": [
             "src/fs-utils.mjs",
             "src/conflicts.mjs",
@@ -4244,7 +4531,7 @@
               "line": 428
             }
           ],
-          "hash": "3c7e1910dddc521415e1f6267dbc0258a74a10a71c86b55e1034689ef1cf8e7d",
+          "hash": "06cf083824429195f65b628fae4fa8bb102f02952457b58e928cb5c14d80884d",
           "importOrder": [
             "src/run.mjs",
             "src/calibration.mjs",
@@ -4262,8 +4549,10 @@
         {
           "exports": [
             "abandonRun",
+            "assertValidRunId",
             "blockStep",
             "completeCurrentStep",
+            "completeCurrentStepAsync",
             "createPersistentRun",
             "escalate",
             "explainRun",
@@ -4279,6 +4568,7 @@
             "pauseRun",
             "reopenStep",
             "reroute",
+            "resolveContainedRunPath",
             "resumeRun",
             "retry",
             "saveRun",
@@ -4286,132 +4576,147 @@
           ],
           "failurePaths": [
             {
-              "in": "createPersistentRun",
+              "in": "assertValidRunId",
               "kind": "throw",
-              "line": 100
+              "line": 45
+            },
+            {
+              "in": "resolveContainedRunPath",
+              "kind": "throw",
+              "line": 70
             },
             {
               "in": "createPersistentRun",
               "kind": "throw",
-              "line": 112
+              "line": 140
             },
             {
               "in": "createPersistentRun",
               "kind": "throw",
-              "line": 118
+              "line": 152
+            },
+            {
+              "in": "createPersistentRun",
+              "kind": "throw",
+              "line": 158
             },
             {
               "in": "createPersistentRun",
               "kind": "catch",
-              "line": 148
+              "line": 188
             },
             {
               "in": "buildPackSteps",
               "kind": "throw",
-              "line": 223
+              "line": 263
             },
             {
               "in": "completeCurrentStep",
               "kind": "throw",
-              "line": 370
+              "line": 450
+            },
+            {
+              "in": "completeCurrentStepAsync",
+              "kind": "throw",
+              "line": 467
             },
             {
               "in": "failCurrentStep",
               "kind": "throw",
-              "line": 408
+              "line": 483
             },
             {
               "in": "failCurrentStep",
               "kind": "throw",
-              "line": 412
+              "line": 487
             },
             {
               "in": "resumeRun",
               "kind": "throw",
-              "line": 456
+              "line": 537
             },
             {
               "in": "reroute",
               "kind": "throw",
-              "line": 492
+              "line": 583
             },
             {
               "in": "reroute",
               "kind": "throw",
-              "line": 493
+              "line": 584
             },
             {
               "in": "reroute",
               "kind": "throw",
-              "line": 495
+              "line": 586
             },
             {
               "in": "retry",
-              "kind": "throw",
-              "line": 589
-            },
-            {
-              "in": "retry",
-              "kind": "throw",
-              "line": 592
-            },
-            {
-              "in": "blockStep",
-              "kind": "throw",
-              "line": 634
-            },
-            {
-              "in": "blockStep",
-              "kind": "throw",
-              "line": 638
-            },
-            {
-              "in": "abandonRun",
-              "kind": "throw",
-              "line": 674
-            },
-            {
-              "in": "abandonRun",
               "kind": "throw",
               "line": 680
             },
             {
+              "in": "retry",
+              "kind": "throw",
+              "line": 683
+            },
+            {
+              "in": "blockStep",
+              "kind": "throw",
+              "line": 725
+            },
+            {
+              "in": "blockStep",
+              "kind": "throw",
+              "line": 729
+            },
+            {
               "in": "abandonRun",
               "kind": "throw",
-              "line": 691
+              "line": 765
+            },
+            {
+              "in": "abandonRun",
+              "kind": "throw",
+              "line": 771
+            },
+            {
+              "in": "abandonRun",
+              "kind": "throw",
+              "line": 782
             },
             {
               "in": "reopenStep",
               "kind": "throw",
-              "line": 709
+              "line": 800
             },
             {
               "in": "reopenStep",
               "kind": "throw",
-              "line": 711
+              "line": 802
             },
             {
               "in": "loadRun",
               "kind": "catch",
-              "line": 1017
+              "line": 1104
             },
             {
               "in": "loadRun",
               "kind": "throw",
-              "line": 1023
+              "line": 1110
             },
             {
               "in": "listRuns",
               "kind": "catch",
-              "line": 1049
+              "line": 1142
             },
             {
               "in": "findActiveRun",
               "kind": "catch",
-              "line": 1074
+              "line": 1173
             }
           ],
-          "hash": "530852ceb7f98216add440787f2c8c10ba78ad1dfa360b80dab789f54cd4f56b",
+          "hash": "06624ff96017b9c5e2c0d2cb06ab30e9b55a22805f938a16dc896696c504c472",
           "importOrder": [
             "src/entry.mjs",
             "src/mission.mjs",
@@ -4421,12 +4726,16 @@
             "src/mission-run.mjs",
             "src/state-machine.mjs",
             "src/knowledge/index.mjs",
-            "src/calibration.mjs"
+            "src/calibration.mjs",
+            "src/fs-utils.mjs",
+            "src/hooks.mjs"
           ],
           "importsFiles": [
             "src/artifacts.mjs",
             "src/calibration.mjs",
             "src/entry.mjs",
+            "src/fs-utils.mjs",
+            "src/hooks.mjs",
             "src/knowledge/index.mjs",
             "src/mission-run.mjs",
             "src/mission.mjs",
@@ -4447,23 +4756,21 @@
             {
               "in": "scaffoldClaude",
               "kind": "catch",
-              "line": 105
+              "line": 104
             },
             {
               "in": "doctor",
               "kind": "catch",
-              "line": 218
+              "line": 217
             }
           ],
-          "hash": "463f568df934747aeb385a30a9ed1b664571349fc3e430f0fc31a0c9134e6f44",
+          "hash": "403c50216b49f39f90f4738c346e307687341374b66a1c87094384e8255ed2f4",
           "importOrder": [
-            "src/fs-utils.mjs",
             "src/hooks.mjs",
             "src/route.mjs",
             "src/packs.mjs"
           ],
           "importsFiles": [
-            "src/fs-utils.mjs",
             "src/hooks.mjs",
             "src/packs.mjs",
             "src/route.mjs"
@@ -4485,55 +4792,65 @@
             {
               "in": "statusSpecialists",
               "kind": "catch",
-              "line": 145
+              "line": 146
             },
             {
               "in": "registerSpecialist",
               "kind": "catch",
-              "line": 205
+              "line": 206
             },
             {
               "in": "pointerSwap",
               "kind": "throw",
-              "line": 314
+              "line": 319
             },
             {
               "in": "dossierCrewFor",
               "kind": "catch",
-              "line": 355
+              "line": 360
             },
             {
               "in": "clearHaltSpecialist",
               "kind": "catch",
-              "line": 369
+              "line": 374
             },
             {
               "in": "clearHaltSpecialist",
               "kind": "throw",
-              "line": 377
+              "line": 382
             },
             {
               "in": "throwUsage",
               "kind": "throw",
-              "line": 433
+              "line": 423
             }
           ],
-          "hash": "7e46fb992b2beaf418a30a59a1ac1b9ac1e72124cd158e81b57c43b1c3defd22",
+          "hash": "8157645f753aea33fc1f3a4850b071280ba99a54af913f0e3b6ebef48575fd1f",
           "importsFiles": [
+            "src/cli-args.mjs",
             "src/crew-cmd.mjs",
             "src/fs-utils.mjs",
             "src/specialist/events.mjs",
             "src/specialist/recipe-card.mjs",
             "src/specialist/registry.mjs",
             "src/specialist/shadow.mjs",
-            "src/specialist/state.mjs"
+            "src/specialist/state.mjs",
+            "src/specialist/url-policy.mjs"
           ],
           "path": "src/specialist-cmd.mjs",
           "sequences": [
             {
               "calls": [
                 {
-                  "line": 101,
+                  "line": 416,
+                  "name": "parseCliArgs",
+                  "target": {
+                    "file": "src/cli-args.mjs"
+                  },
+                  "via": "parseArgs"
+                },
+                {
+                  "line": 102,
                   "name": "loadRegistry",
                   "target": {
                     "file": "src/specialist/registry.mjs"
@@ -4541,7 +4858,7 @@
                   "via": "listSpecialists"
                 },
                 {
-                  "line": 144,
+                  "line": 145,
                   "name": "loadState",
                   "target": {
                     "file": "src/specialist/state.mjs"
@@ -4549,7 +4866,7 @@
                   "via": "statusSpecialists"
                 },
                 {
-                  "line": 147,
+                  "line": 148,
                   "name": "emptyState",
                   "target": {
                     "file": "src/specialist/state.mjs"
@@ -4557,7 +4874,7 @@
                   "via": "statusSpecialists"
                 },
                 {
-                  "line": 157,
+                  "line": 158,
                   "name": "quotaStateFor",
                   "target": {
                     "file": "src/specialist/state.mjs"
@@ -4565,7 +4882,7 @@
                   "via": "statusSpecialists"
                 },
                 {
-                  "line": 158,
+                  "line": 159,
                   "name": "getHalt",
                   "target": {
                     "file": "src/specialist/state.mjs"
@@ -4573,7 +4890,7 @@
                   "via": "statusSpecialists"
                 },
                 {
-                  "line": 209,
+                  "line": 210,
                   "name": "parseRecipeCard",
                   "target": {
                     "file": "src/specialist/recipe-card.mjs"
@@ -4581,7 +4898,7 @@
                   "via": "registerSpecialist"
                 },
                 {
-                  "line": 219,
+                  "line": 220,
                   "name": "loadRegistry",
                   "target": {
                     "file": "src/specialist/registry.mjs"
@@ -4589,7 +4906,7 @@
                   "via": "registerSpecialist"
                 },
                 {
-                  "line": 225,
+                  "line": 226,
                   "name": "emptyRegistry",
                   "target": {
                     "file": "src/specialist/registry.mjs"
@@ -4597,7 +4914,15 @@
                   "via": "registerSpecialist"
                 },
                 {
-                  "line": 246,
+                  "line": 232,
+                  "name": "validateBackendUrl",
+                  "target": {
+                    "file": "src/specialist/url-policy.mjs"
+                  },
+                  "via": "registerSpecialist"
+                },
+                {
+                  "line": 251,
                   "name": "saveRegistry",
                   "target": {
                     "file": "src/specialist/registry.mjs"
@@ -4605,7 +4930,7 @@
                   "via": "registerSpecialist"
                 },
                 {
-                  "line": 249,
+                  "line": 254,
                   "name": "appendEvent",
                   "target": {
                     "file": "src/specialist/events.mjs"
@@ -4613,7 +4938,7 @@
                   "via": "registerSpecialist"
                 },
                 {
-                  "line": 296,
+                  "line": 301,
                   "name": "loadRegistry",
                   "target": {
                     "file": "src/specialist/registry.mjs"
@@ -4621,7 +4946,7 @@
                   "via": "pointerSwap"
                 },
                 {
-                  "line": 318,
+                  "line": 323,
                   "name": "saveRegistry",
                   "target": {
                     "file": "src/specialist/registry.mjs"
@@ -4629,7 +4954,7 @@
                   "via": "pointerSwap"
                 },
                 {
-                  "line": 321,
+                  "line": 326,
                   "name": "appendEvent",
                   "target": {
                     "file": "src/specialist/events.mjs"
@@ -4637,7 +4962,7 @@
                   "via": "pointerSwap"
                 },
                 {
-                  "line": 349,
+                  "line": 354,
                   "name": "readFileSafe",
                   "target": {
                     "file": "src/fs-utils.mjs"
@@ -4645,7 +4970,7 @@
                   "via": "dossierCrewFor"
                 },
                 {
-                  "line": 341,
+                  "line": 346,
                   "name": "markFor",
                   "target": {
                     "file": "src/crew-cmd.mjs"
@@ -4653,7 +4978,7 @@
                   "via": "pointerSwap"
                 },
                 {
-                  "line": 368,
+                  "line": 373,
                   "name": "loadState",
                   "target": {
                     "file": "src/specialist/state.mjs"
@@ -4661,7 +4986,7 @@
                   "via": "clearHaltSpecialist"
                 },
                 {
-                  "line": 379,
+                  "line": 384,
                   "name": "getHalt",
                   "target": {
                     "file": "src/specialist/state.mjs"
@@ -4669,7 +4994,7 @@
                   "via": "clearHaltSpecialist"
                 },
                 {
-                  "line": 384,
+                  "line": 389,
                   "name": "setHalt",
                   "target": {
                     "file": "src/specialist/state.mjs"
@@ -4677,7 +5002,7 @@
                   "via": "clearHaltSpecialist"
                 },
                 {
-                  "line": 385,
+                  "line": 390,
                   "name": "saveState",
                   "target": {
                     "file": "src/specialist/state.mjs"
@@ -4685,7 +5010,7 @@
                   "via": "clearHaltSpecialist"
                 },
                 {
-                  "line": 387,
+                  "line": 392,
                   "name": "appendClearHaltEvent",
                   "target": {
                     "file": "src/specialist/shadow.mjs"
@@ -4701,7 +5026,15 @@
             {
               "calls": [
                 {
-                  "line": 101,
+                  "line": 416,
+                  "name": "parseCliArgs",
+                  "target": {
+                    "file": "src/cli-args.mjs"
+                  },
+                  "via": "parseArgs"
+                },
+                {
+                  "line": 102,
                   "name": "loadRegistry",
                   "target": {
                     "file": "src/specialist/registry.mjs"
@@ -4716,35 +5049,43 @@
             {
               "calls": [
                 {
-                  "line": 137,
+                  "line": 416,
+                  "name": "parseCliArgs",
+                  "target": {
+                    "file": "src/cli-args.mjs"
+                  },
+                  "via": "parseArgs"
+                },
+                {
+                  "line": 138,
                   "name": "loadRegistry",
                   "target": {
                     "file": "src/specialist/registry.mjs"
                   }
                 },
                 {
-                  "line": 144,
+                  "line": 145,
                   "name": "loadState",
                   "target": {
                     "file": "src/specialist/state.mjs"
                   }
                 },
                 {
-                  "line": 147,
+                  "line": 148,
                   "name": "emptyState",
                   "target": {
                     "file": "src/specialist/state.mjs"
                   }
                 },
                 {
-                  "line": 157,
+                  "line": 158,
                   "name": "quotaStateFor",
                   "target": {
                     "file": "src/specialist/state.mjs"
                   }
                 },
                 {
-                  "line": 158,
+                  "line": 159,
                   "name": "getHalt",
                   "target": {
                     "file": "src/specialist/state.mjs"
@@ -4759,35 +5100,50 @@
             {
               "calls": [
                 {
-                  "line": 209,
+                  "line": 416,
+                  "name": "parseCliArgs",
+                  "target": {
+                    "file": "src/cli-args.mjs"
+                  },
+                  "via": "parseArgs"
+                },
+                {
+                  "line": 210,
                   "name": "parseRecipeCard",
                   "target": {
                     "file": "src/specialist/recipe-card.mjs"
                   }
                 },
                 {
-                  "line": 219,
+                  "line": 220,
                   "name": "loadRegistry",
                   "target": {
                     "file": "src/specialist/registry.mjs"
                   }
                 },
                 {
-                  "line": 225,
+                  "line": 226,
                   "name": "emptyRegistry",
                   "target": {
                     "file": "src/specialist/registry.mjs"
                   }
                 },
                 {
-                  "line": 246,
+                  "line": 232,
+                  "name": "validateBackendUrl",
+                  "target": {
+                    "file": "src/specialist/url-policy.mjs"
+                  }
+                },
+                {
+                  "line": 251,
                   "name": "saveRegistry",
                   "target": {
                     "file": "src/specialist/registry.mjs"
                   }
                 },
                 {
-                  "line": 249,
+                  "line": 254,
                   "name": "appendEvent",
                   "target": {
                     "file": "src/specialist/events.mjs"
@@ -4802,7 +5158,15 @@
             {
               "calls": [
                 {
-                  "line": 296,
+                  "line": 416,
+                  "name": "parseCliArgs",
+                  "target": {
+                    "file": "src/cli-args.mjs"
+                  },
+                  "via": "parseArgs"
+                },
+                {
+                  "line": 301,
                   "name": "loadRegistry",
                   "target": {
                     "file": "src/specialist/registry.mjs"
@@ -4810,7 +5174,7 @@
                   "via": "pointerSwap"
                 },
                 {
-                  "line": 318,
+                  "line": 323,
                   "name": "saveRegistry",
                   "target": {
                     "file": "src/specialist/registry.mjs"
@@ -4818,7 +5182,7 @@
                   "via": "pointerSwap"
                 },
                 {
-                  "line": 321,
+                  "line": 326,
                   "name": "appendEvent",
                   "target": {
                     "file": "src/specialist/events.mjs"
@@ -4826,7 +5190,7 @@
                   "via": "pointerSwap"
                 },
                 {
-                  "line": 349,
+                  "line": 354,
                   "name": "readFileSafe",
                   "target": {
                     "file": "src/fs-utils.mjs"
@@ -4834,7 +5198,7 @@
                   "via": "dossierCrewFor"
                 },
                 {
-                  "line": 341,
+                  "line": 346,
                   "name": "markFor",
                   "target": {
                     "file": "src/crew-cmd.mjs"
@@ -4850,7 +5214,15 @@
             {
               "calls": [
                 {
-                  "line": 296,
+                  "line": 416,
+                  "name": "parseCliArgs",
+                  "target": {
+                    "file": "src/cli-args.mjs"
+                  },
+                  "via": "parseArgs"
+                },
+                {
+                  "line": 301,
                   "name": "loadRegistry",
                   "target": {
                     "file": "src/specialist/registry.mjs"
@@ -4858,7 +5230,7 @@
                   "via": "pointerSwap"
                 },
                 {
-                  "line": 318,
+                  "line": 323,
                   "name": "saveRegistry",
                   "target": {
                     "file": "src/specialist/registry.mjs"
@@ -4866,7 +5238,7 @@
                   "via": "pointerSwap"
                 },
                 {
-                  "line": 321,
+                  "line": 326,
                   "name": "appendEvent",
                   "target": {
                     "file": "src/specialist/events.mjs"
@@ -4874,7 +5246,7 @@
                   "via": "pointerSwap"
                 },
                 {
-                  "line": 349,
+                  "line": 354,
                   "name": "readFileSafe",
                   "target": {
                     "file": "src/fs-utils.mjs"
@@ -4882,7 +5254,7 @@
                   "via": "dossierCrewFor"
                 },
                 {
-                  "line": 341,
+                  "line": 346,
                   "name": "markFor",
                   "target": {
                     "file": "src/crew-cmd.mjs"
@@ -4898,28 +5270,28 @@
             {
               "calls": [
                 {
-                  "line": 296,
+                  "line": 301,
                   "name": "loadRegistry",
                   "target": {
                     "file": "src/specialist/registry.mjs"
                   }
                 },
                 {
-                  "line": 318,
+                  "line": 323,
                   "name": "saveRegistry",
                   "target": {
                     "file": "src/specialist/registry.mjs"
                   }
                 },
                 {
-                  "line": 321,
+                  "line": 326,
                   "name": "appendEvent",
                   "target": {
                     "file": "src/specialist/events.mjs"
                   }
                 },
                 {
-                  "line": 349,
+                  "line": 354,
                   "name": "readFileSafe",
                   "target": {
                     "file": "src/fs-utils.mjs"
@@ -4927,7 +5299,7 @@
                   "via": "dossierCrewFor"
                 },
                 {
-                  "line": 341,
+                  "line": 346,
                   "name": "markFor",
                   "target": {
                     "file": "src/crew-cmd.mjs"
@@ -4942,7 +5314,7 @@
             {
               "calls": [
                 {
-                  "line": 349,
+                  "line": 354,
                   "name": "readFileSafe",
                   "target": {
                     "file": "src/fs-utils.mjs"
@@ -4957,35 +5329,43 @@
             {
               "calls": [
                 {
-                  "line": 368,
+                  "line": 416,
+                  "name": "parseCliArgs",
+                  "target": {
+                    "file": "src/cli-args.mjs"
+                  },
+                  "via": "parseArgs"
+                },
+                {
+                  "line": 373,
                   "name": "loadState",
                   "target": {
                     "file": "src/specialist/state.mjs"
                   }
                 },
                 {
-                  "line": 379,
+                  "line": 384,
                   "name": "getHalt",
                   "target": {
                     "file": "src/specialist/state.mjs"
                   }
                 },
                 {
-                  "line": 384,
+                  "line": 389,
                   "name": "setHalt",
                   "target": {
                     "file": "src/specialist/state.mjs"
                   }
                 },
                 {
-                  "line": 385,
+                  "line": 390,
                   "name": "saveState",
                   "target": {
                     "file": "src/specialist/state.mjs"
                   }
                 },
                 {
-                  "line": 387,
+                  "line": 392,
                   "name": "appendClearHaltEvent",
                   "target": {
                     "file": "src/specialist/shadow.mjs"
@@ -4996,6 +5376,21 @@
               "invokedAtTopLevel": false,
               "isDefaultExport": false,
               "name": "clearHaltSpecialist"
+            },
+            {
+              "calls": [
+                {
+                  "line": 416,
+                  "name": "parseCliArgs",
+                  "target": {
+                    "file": "src/cli-args.mjs"
+                  }
+                }
+              ],
+              "exported": false,
+              "invokedAtTopLevel": false,
+              "isDefaultExport": false,
+              "name": "parseArgs"
             }
           ]
         },
@@ -5026,48 +5421,113 @@
           "exports": [
             "capabilityGate",
             "capabilityGateEnabled",
+            "checkControlFileProtection",
+            "getStateKeyTargets",
             "loadCapabilities",
+            "matchGatedActionsInCommand",
+            "matchGlobPath",
+            "matchProtectedControlPath",
+            "matchProtectedStateKeyPath",
+            "parseShellCommands",
+            "resolveCanonicalPath",
             "targetsCapabilitiesManifest",
-            "targetsManifestWrite"
+            "targetsControlFileWrite",
+            "targetsManifestWrite",
+            "tokenizeShell"
           ],
           "failurePaths": [
             {
+              "in": "expandTilde",
+              "kind": "catch",
+              "line": 328
+            },
+            {
+              "in": "expandTilde",
+              "kind": "catch",
+              "line": 336
+            },
+            {
+              "in": "resolveCanonicalPath",
+              "kind": "catch",
+              "line": 451
+            },
+            {
+              "in": "resolveCanonicalPath",
+              "kind": "catch",
+              "line": 468
+            },
+            {
+              "in": "resolveCanonicalPath",
+              "kind": "catch",
+              "line": 487
+            },
+            {
+              "in": "getStateKeyTargets",
+              "kind": "catch",
+              "line": 534
+            },
+            {
+              "in": "getStateKeyTargets",
+              "kind": "catch",
+              "line": 548
+            },
+            {
+              "in": "splitGlobChars",
+              "kind": "catch",
+              "line": 850
+            },
+            {
+              "in": "seedShellVars",
+              "kind": "catch",
+              "line": 1323
+            },
+            {
+              "in": "seedShellVars",
+              "kind": "catch",
+              "line": 1336
+            },
+            {
+              "in": "checkControlFileProtection",
+              "kind": "catch",
+              "line": 4197
+            },
+            {
               "in": "loadCapabilities",
               "kind": "catch",
-              "line": 122
+              "line": 4441
             },
             {
               "in": "loadCapabilities",
               "kind": "throw",
-              "line": 123
+              "line": 4442
             },
             {
               "in": "loadCapabilities",
               "kind": "catch",
-              "line": 128
+              "line": 4447
             },
             {
               "in": "loadCapabilities",
               "kind": "throw",
-              "line": 129
+              "line": 4448
             },
             {
               "in": "loadCapabilities",
               "kind": "throw",
-              "line": 134
+              "line": 4451
             },
             {
               "in": "capabilityGate",
               "kind": "catch",
-              "line": 259
+              "line": 4573
             },
             {
               "in": "capabilityGate",
               "kind": "catch",
-              "line": 292
+              "line": 4605
             }
           ],
-          "hash": "ec6c51687de7627aadf4877bc038be5b17ff99d2639961d0027032eea757302c",
+          "hash": "04925e8b7dca5327d80a8ec07f88babed04eb06d5f86b661407b08b546b63a8e",
           "path": "src/specialist/capability-gate.mjs"
         },
         {
@@ -5076,17 +5536,35 @@
           ],
           "failurePaths": [
             {
-              "in": "defaultHttpFn",
+              "in": "readBoundedText",
               "kind": "catch",
-              "line": 41
+              "line": 40
+            },
+            {
+              "in": "readBoundedText",
+              "kind": "catch",
+              "line": 57
+            },
+            {
+              "in": "readBoundedText",
+              "kind": "catch",
+              "line": 63
             },
             {
               "in": "defaultHttpFn",
               "kind": "catch",
-              "line": 43
+              "line": 107
+            },
+            {
+              "in": "defaultHttpFn",
+              "kind": "catch",
+              "line": 109
             }
           ],
-          "hash": "ede541242efc9c623ba60648cd52fc39fe6ffe37bcab9abfbdd2c09c8d238268",
+          "hash": "76be79c6552ab0ae31615549fcc475066612424c56a4641893c22f02345ab773",
+          "importsFiles": [
+            "src/specialist/url-policy.mjs"
+          ],
           "path": "src/specialist/client.mjs"
         },
         {
@@ -5095,29 +5573,40 @@
             "conformanceAgree",
             "conformanceConsultEnabled",
             "consultConformance",
-            "contractFloor",
             "evidenceFor",
-            "resolveOperand",
-            "schemaFloor",
             "withToolConstraints"
           ],
           "failurePaths": [
             {
               "in": "consultConformance",
               "kind": "catch",
-              "line": 291
+              "line": 123
             },
             {
               "in": "consultConformance",
               "kind": "catch",
-              "line": 326
+              "line": 158
             }
           ],
-          "hash": "4497b98250a6a95173641fd0cf9b8cff59692ff2e3fce3c1c7f5f20f67cf8b0f",
+          "hash": "27865aba5ce57d1d33c8e75fa52c9fabb172fc3728c1523683b9b0b2e716500e",
+          "importOrder": [
+            "src/specialist/dispatch.mjs",
+            "src/specialist/conformance-floor.mjs"
+          ],
           "importsFiles": [
+            "src/specialist/conformance-floor.mjs",
             "src/specialist/dispatch.mjs"
           ],
           "path": "src/specialist/conformance-consult.mjs"
+        },
+        {
+          "exports": [
+            "contractFloor",
+            "resolveOperand",
+            "schemaFloor"
+          ],
+          "hash": "b40ca5c0790d83a0ec70780779e1f138a875881635bd076b6dd0202c3e2eb673",
+          "path": "src/specialist/conformance-floor.mjs"
         },
         {
           "exports": [
@@ -5127,90 +5616,90 @@
             {
               "in": "dispatchSpecialist",
               "kind": "throw",
-              "line": 130
+              "line": 131
             },
             {
               "in": "dispatchSpecialist",
               "kind": "throw",
-              "line": 133
+              "line": 134
             },
             {
               "in": "dispatchSpecialist",
               "kind": "throw",
-              "line": 136
+              "line": 137
             },
             {
               "in": "dispatchSpecialist",
               "kind": "catch",
-              "line": 155
+              "line": 157
             },
             {
               "in": "dispatchSpecialist",
               "kind": "catch",
-              "line": 169
+              "line": 171
             },
             {
               "in": "dispatchSpecialist",
               "kind": "catch",
-              "line": 242
+              "line": 245
             },
             {
               "in": "dispatchSpecialist",
               "kind": "catch",
-              "line": 265
+              "line": 268
             },
             {
               "in": "dispatchSpecialist",
               "kind": "catch",
-              "line": 292
+              "line": 295
             },
             {
               "in": "dispatchSpecialist",
               "kind": "throw",
-              "line": 299
-            },
-            {
-              "in": "dispatchSpecialist",
-              "kind": "catch",
               "line": 302
             },
             {
+              "in": "dispatchSpecialist",
+              "kind": "catch",
+              "line": 305
+            },
+            {
               "in": "runProbe",
               "kind": "catch",
-              "line": 355
+              "line": 358
             },
             {
               "in": "runProbe",
               "kind": "throw",
-              "line": 362
+              "line": 365
             },
             {
               "in": "dispatchSpecialist",
               "kind": "catch",
-              "line": 379
+              "line": 382
             },
             {
               "in": "dispatchSpecialist",
               "kind": "throw",
-              "line": 381
+              "line": 384
             },
             {
               "in": "strictEqualVerdicts",
               "kind": "catch",
-              "line": 393
+              "line": 396
             },
             {
               "in": "compareVerdicts",
               "kind": "catch",
-              "line": 406
+              "line": 409
             },
             {
               "in": "summarize",
               "kind": "catch",
-              "line": 426
+              "line": 429
             }
           ],
-          "hash": "67e4a010dd9ed325c86d923fd2abb3fc0bb6f3093bac61df86440910687269e5",
+          "hash": "c83da084e08e3cdefd47f6ab7990da6ce29287205bd86f2bc6fe2d7407da2318",
           "importOrder": [
             "src/specialist/registry.mjs",
             "src/specialist/gate.mjs",
@@ -5241,7 +5730,7 @@
             "ksTwoSample",
             "parseNumber"
           ],
-          "hash": "b7d61ae3ed49135e4c6642fdc78801bd38f9d61149368c3d3f2736c5a7ca4536",
+          "hash": "624bb97d3250e9c8c0f7c3b4b7e656d83d5175a28aec69f12c07ef4de8462aa2",
           "importsFiles": [
             "src/specialist/field-log.mjs"
           ],
@@ -5519,42 +6008,29 @@
             {
               "in": "loadRegistry",
               "kind": "catch",
-              "line": 89
+              "line": 91
             },
             {
               "in": "saveRegistry",
               "kind": "throw",
-              "line": 110
-            },
-            {
-              "in": "saveRegistry",
-              "kind": "catch",
-              "line": 118
-            },
-            {
-              "in": "saveRegistry",
-              "kind": "catch",
-              "line": 122
-            },
-            {
-              "in": "saveRegistry",
-              "kind": "catch",
-              "line": 123
-            },
-            {
-              "in": "saveRegistry",
-              "kind": "throw",
-              "line": 124
+              "line": 112
             },
             {
               "in": "resolveActiveVersion",
               "kind": "throw",
-              "line": 260
+              "line": 250
             }
           ],
-          "hash": "15defd0b4294c7a4e18a75ae6199836db27a7b8f4a535aa88e34118facf7e620",
+          "hash": "cc0d5d3a140dbf287d273b06884da8920e6547c89fbeeec990042d21e18819ed",
+          "importOrder": [
+            "src/specialist/recipe-card.mjs",
+            "src/specialist/url-policy.mjs",
+            "src/fs-utils.mjs"
+          ],
           "importsFiles": [
-            "src/specialist/recipe-card.mjs"
+            "src/fs-utils.mjs",
+            "src/specialist/recipe-card.mjs",
+            "src/specialist/url-policy.mjs"
           ],
           "path": "src/specialist/registry.mjs"
         },
@@ -5603,45 +6079,28 @@
             {
               "in": "loadState",
               "kind": "throw",
-              "line": 68
+              "line": 69
             },
             {
               "in": "loadState",
               "kind": "catch",
-              "line": 74
-            },
-            {
-              "in": "loadState",
-              "kind": "throw",
               "line": 75
             },
             {
               "in": "loadState",
               "kind": "throw",
-              "line": 78
+              "line": 76
             },
             {
-              "in": "atomicWriteFile",
-              "kind": "catch",
-              "line": 122
-            },
-            {
-              "in": "atomicWriteFile",
-              "kind": "catch",
-              "line": 127
-            },
-            {
-              "in": "atomicWriteFile",
-              "kind": "catch",
-              "line": 128
-            },
-            {
-              "in": "atomicWriteFile",
+              "in": "loadState",
               "kind": "throw",
-              "line": 129
+              "line": 79
             }
           ],
-          "hash": "15c977be00ad77154e501cbe8f6495775334b723ae00b7179d997b5ff8fc2180",
+          "hash": "63fdf19b5061d9666ba68ad502a76606ddda448ec02c4a0a91a9d2d0528697f5",
+          "importsFiles": [
+            "src/fs-utils.mjs"
+          ],
           "path": "src/specialist/state.mjs"
         },
         {
@@ -5659,8 +6118,25 @@
               "line": 331
             }
           ],
-          "hash": "2d046a5efd1d36738d00c6f55fec8de22bc3bc4ec1e5fba54311f8e5295a3106",
+          "hash": "18762887ccb7e051c0b4975a5275b4b899469eca7153da850fd4a9159597d35d",
           "path": "src/specialist/training-programs.mjs"
+        },
+        {
+          "exports": [
+            "buildEndpointUrl",
+            "isLoopbackHost",
+            "parseAllowedHosts",
+            "validateBackendUrl"
+          ],
+          "failurePaths": [
+            {
+              "in": "validateBackendUrl",
+              "kind": "catch",
+              "line": 74
+            }
+          ],
+          "hash": "1b7b1bec5a757ecc80b37ed74ed0d4905169e0358c2d8f52dbafcd891e1c2a01",
+          "path": "src/specialist/url-policy.mjs"
         },
         {
           "exports": [
@@ -6197,35 +6673,35 @@
             {
               "in": "detectBuildSystem",
               "kind": "catch",
-              "line": 32
+              "line": 33
             },
             {
               "in": "enforceBuildGate",
               "kind": "throw",
-              "line": 142
+              "line": 143
             },
             {
               "in": "enforceBuildGate",
               "kind": "throw",
-              "line": 152
+              "line": 153
             },
             {
               "in": "enforceBuildGateAsync",
               "kind": "throw",
-              "line": 219
+              "line": 220
             },
             {
               "in": "enforceBuildGateAsync",
               "kind": "throw",
-              "line": 229
+              "line": 230
             },
             {
               "in": "runStep",
               "kind": "catch",
-              "line": 281
+              "line": 283
             }
           ],
-          "hash": "2e9ea312f9bd22ce8c74dee37430e69618f80cf018f50f99227d39025444c37b",
+          "hash": "64d329fa888290d2a5d031cc839a1085ad1f10bffb5c723fab44e1e428a5b52e",
           "path": "src/swarm/build-gate.mjs"
         },
         {
@@ -6241,7 +6717,7 @@
               "line": 225
             }
           ],
-          "hash": "10237a98bd6c94b51cdd756e04f0fdad44eb22a9d0305a9da390c7c58859e2dd",
+          "hash": "9d6b3c8c142d14f5e5291a9fc9f702a0effa4ce0098dd809585853a008fc23e8",
           "path": "src/swarm/domain-detect.mjs"
         },
         {
@@ -6315,7 +6791,7 @@
             "formatTrialReport",
             "getRoleContract"
           ],
-          "hash": "f599b6ce0f37ba04e3272905b5e06e7df72165417e275bc15f577616585b834c",
+          "hash": "7a0421c85ca8b83176384c1c9e31030650a52d319e9f6b80114d79ec87bf9458",
           "importOrder": [
             "src/route.mjs",
             "src/tool-profiles.mjs",
@@ -6329,6 +6805,10 @@
           "path": "src/trial.mjs"
         },
         {
+          "hash": "2ac97ff5f05cb57d002ee1a6deeb0870e4917b010fba41444527241eb7bd67a0",
+          "path": "src/types.d.ts"
+        },
+        {
           "exports": [
             "exitCodeFor",
             "verifyCitationsCommand"
@@ -6337,26 +6817,31 @@
             {
               "in": "verifyCitationsCommand",
               "kind": "throw",
-              "line": 25
+              "line": 28
             },
             {
               "in": "verifyCitationsCommand",
               "kind": "throw",
-              "line": 35
+              "line": 38
             },
             {
               "in": "verifyCitationsCommand",
               "kind": "throw",
-              "line": 41
+              "line": 44
             },
             {
               "in": "verifyCitationsCommand",
               "kind": "catch",
-              "line": 67
+              "line": 76
             }
           ],
-          "hash": "628b17f98e0200f7ac1f2c8b7a0f2facd894fc7df1c88c2e30e057dfb581e06e",
+          "hash": "1e11cdc94817d6d23fac07892f7a0a73d10d4fced5e5551b95a66e9074b3ea2c",
+          "importOrder": [
+            "src/verify-citations.mjs",
+            "src/cli-args.mjs"
+          ],
           "importsFiles": [
+            "src/cli-args.mjs",
             "src/verify-citations.mjs"
           ],
           "path": "src/verify-citations-cmd.mjs"
@@ -6365,41 +6850,42 @@
           "exports": [
             "extractCitations",
             "gateCitations",
-            "runCitationGate"
+            "runCitationGate",
+            "runCitationGateAsync"
           ],
           "failurePaths": [
             {
               "in": "loadCitations",
               "kind": "catch",
-              "line": 410
+              "line": 443
             },
             {
               "in": "shellPrism",
               "kind": "catch",
-              "line": 455
+              "line": 488
             },
             {
               "in": "defaultExec",
               "kind": "catch",
-              "line": 481
+              "line": 514
             },
             {
               "in": "defaultExec",
               "kind": "throw",
-              "line": 482
+              "line": 515
             },
             {
               "in": "tryParseJson",
               "kind": "catch",
-              "line": 496
+              "line": 529
             },
             {
               "in": "tryParseJson",
               "kind": "catch",
-              "line": 502
+              "line": 535
             }
           ],
-          "hash": "bb1534b49bcb66978fa19832f075ac31b96775557d6be055cabc109619c48005",
+          "hash": "a1e824c3c06141a77578ddf661a8c38a3adf810de607a0fa8b8f8dea5d8970e9",
           "importsFiles": [
             "src/citation-panel.mjs"
           ],
@@ -6414,31 +6900,36 @@
             {
               "in": "verifyClaimsCommand",
               "kind": "throw",
-              "line": 30
+              "line": 33
             },
             {
               "in": "verifyClaimsCommand",
               "kind": "throw",
-              "line": 37
+              "line": 40
             },
             {
               "in": "verifyClaimsCommand",
               "kind": "throw",
-              "line": 43
+              "line": 46
             },
             {
               "in": "verifyClaimsCommand",
               "kind": "throw",
-              "line": 54
+              "line": 57
             },
             {
               "in": "verifyClaimsCommand",
               "kind": "catch",
-              "line": 82
+              "line": 85
             }
           ],
-          "hash": "2cf56cd7be04fa50bb7ec68bd2eb850dcd106e0f8f34d22fddd62b344b05bfd7",
+          "hash": "f35371ff2b5c371670f3247a2f098669ccaab498911166602ba46b421e268a8e",
+          "importOrder": [
+            "src/verify-claims.mjs",
+            "src/cli-args.mjs"
+          ],
           "importsFiles": [
+            "src/cli-args.mjs",
             "src/verify-claims.mjs"
           ],
           "path": "src/verify-claims-cmd.mjs"
@@ -6500,14 +6991,14 @@
       "origin": "authored",
       "outsidePlaces": [
         {
-          "reads": 56,
+          "reads": 91,
           "where": [
             "caller"
           ],
-          "writes": 10
+          "writes": 21
         },
         {
-          "reads": 3,
+          "reads": 6,
           "where": [
             "caller",
             "cwd"
@@ -6524,7 +7015,7 @@
           "writes": 2
         },
         {
-          "reads": 13,
+          "reads": 12,
           "where": [
             "caller",
             "cwd:.claude/"
@@ -6532,12 +7023,21 @@
           "writes": 10
         },
         {
-          "reads": 6,
+          "reads": 1,
+          "where": [
+            "caller",
+            "cwd:.claude/",
+            "cwd:.role-os/"
+          ],
+          "writes": 4
+        },
+        {
+          "reads": 4,
           "where": [
             "caller",
             "cwd:.role-os/"
           ],
-          "writes": 11
+          "writes": 4
         },
         {
           "reads": 1,
@@ -6552,14 +7052,6 @@
           "where": [
             "caller",
             "cwd:go.mod"
-          ],
-          "writes": 0
-        },
-        {
-          "reads": 2,
-          "where": [
-            "caller",
-            "cwd:package.json"
           ],
           "writes": 0
         },
@@ -6587,25 +7079,25 @@
           "writes": 0
         },
         {
-          "reads": 4,
+          "reads": 2,
           "where": [
             "cwd:.claude"
           ],
           "writes": 2
         },
         {
-          "reads": 33,
+          "reads": 22,
           "where": [
             "cwd:.claude/"
           ],
-          "writes": 14
+          "writes": 6
         },
         {
-          "reads": 9,
+          "reads": 8,
           "where": [
             "cwd:.role-os/"
           ],
-          "writes": 9
+          "writes": 10
         },
         {
           "reads": 1,
@@ -6627,13 +7119,6 @@
             "cwd:AUDIT-SUMMARY.md"
           ],
           "writes": 0
-        },
-        {
-          "reads": 4,
-          "where": [
-            "cwd:CLAUDE.md"
-          ],
-          "writes": 2
         },
         {
           "reads": 1,
@@ -6664,7 +7149,7 @@
           "writes": 0
         },
         {
-          "reads": 3,
+          "reads": 5,
           "where": [
             "cwd:package.json"
           ],
@@ -6713,13 +7198,13 @@
           "writes": 1
         }
       ],
-      "outsideReads": 175,
-      "outsideWrites": 64,
+      "outsideReads": 193,
+      "outsideWrites": 63,
       "role": "code",
       "testRunners": [
         "node --test"
       ],
-      "testedBy": 76,
+      "testedBy": 79,
       "unresolvedSites": 0
     },
     {
@@ -7007,8 +7492,8 @@
     },
     {
       "dynamicReads": 0,
-      "dynamicSpawns": 2,
-      "dynamicSpawnsInTests": 2,
+      "dynamicSpawns": 5,
+      "dynamicSpawnsInTests": 5,
       "dynamicWrites": 0,
       "entryPoints": [],
       "externals": 0,
@@ -7044,7 +7529,7 @@
           "testFramework": "node --test"
         },
         {
-          "hash": "93369839fea84c0c9e1a151c941e0b7929c9ea97da0771ac872b173434c13b3d",
+          "hash": "957c89547883b390949d8b6170700858571190dc75178146298523c64d2fb082",
           "importOrder": [
             "src/run.mjs",
             "src/artifacts.mjs",
@@ -7063,7 +7548,7 @@
           "testFramework": "node --test"
         },
         {
-          "hash": "4d8a86ba2477906197a4877adc0d580ff70f3873fb3989351a0c4167fd4bfcab",
+          "hash": "19471013634b5aa40496c2c0d8113e5fd01009c7233a47860f3304de7d53dd00",
           "importOrder": [
             "src/brainstorm.mjs",
             "src/brainstorm-roles.mjs",
@@ -7094,7 +7579,7 @@
           "testFramework": "node --test"
         },
         {
-          "hash": "200b172eaa6d6efd8e8e96d2a1bb12b233cdc1bfbfb4a6568bca587f2ef77afb",
+          "hash": "965526b3e8421ae5de3aa2da3057e382074174e1ef18215176a0d4ba4756e053",
           "importsFiles": [
             "src/brainstorm.mjs"
           ],
@@ -7110,7 +7595,7 @@
           "testFramework": "node --test"
         },
         {
-          "hash": "1a52943c6918fe396b4a837c7095c5c03381b776126a3958638c399d335da1c1",
+          "hash": "75b8d7a5863a4eea700212439cb1e9d4a68888510e377aa0fd7031ff69008e0b",
           "importOrder": [
             "src/specialist/capability-gate.mjs",
             "src/hooks.mjs"
@@ -7118,6 +7603,11 @@
           "importsFiles": [
             "src/hooks.mjs",
             "src/specialist/capability-gate.mjs"
+          ],
+          "names": [
+            ".claude/hooks/pre-tool-use.mjs",
+            "src/specialist/conformance-consult.mjs",
+            "src/specialist/conformance-floor.mjs"
           ],
           "path": "test/capability-gate.test.mjs",
           "testFramework": "node --test"
@@ -7138,7 +7628,16 @@
           "testFramework": "node --test"
         },
         {
-          "hash": "81587f7da17ae58f7e6f8adbb4e683d882bf1b134f6f048a005a1e5f7b474d71",
+          "hash": "08838869ad6fbd3e838806e7a6e4c45faa7285c1d1acf891441817c3f0116340",
+          "importsFiles": [
+            "src/cli-args.mjs",
+            "src/fs-utils.mjs"
+          ],
+          "path": "test/cli-args.test.mjs",
+          "testFramework": "node --test"
+        },
+        {
+          "hash": "f15efc2506ab644a41ce3ef985102513cf70569c76b397c96be04c9d79b97f79",
           "path": "test/cli.test.mjs",
           "spawns": [
             "bin/roleos.mjs"
@@ -7196,16 +7695,17 @@
           "testFramework": "node --test"
         },
         {
-          "hash": "6e19ce8b9cf6e9ee840cdce742548e438b78ce32679e0b707e3f048de5a5c09d",
+          "hash": "9afbe064a5d0b69518c4c28084c3bd63d76a53d27135c903f5321b54e45f588f",
           "importsFiles": [
             "src/dispatch.mjs",
+            "src/hooks.mjs",
             "src/route.mjs"
           ],
           "path": "test/dispatch.test.mjs",
           "testFramework": "node --test"
         },
         {
-          "hash": "50586d3850e48831baedc10eb9edd2c828405c654d7c88bd159b257694d1f099",
+          "hash": "986b89d3631c683d2e83acae43b31fbec3fa13970e1ca82ab2ce5b13416d0b57",
           "names": [
             "dossier/build-gallery.mjs",
             "dossier/data.js"
@@ -7250,7 +7750,7 @@
           "testFramework": "node --test"
         },
         {
-          "hash": "672a5666d276e3068c4e6c659f360afecf32e13b9a4c75391471e7e0b9e1d386",
+          "hash": "e3cbd3b0993a4465f3343eeed0b5c5a773ae5d33aa4497faaf93b388078eeb7f",
           "importsFiles": [
             "src/evidence.mjs"
           ],
@@ -7321,19 +7821,31 @@
           "testFramework": "node --test"
         },
         {
-          "hash": "64fe88d2d2c654696c7536443acc5ba12847422d55f40ac2f61a6af841795692",
+          "hash": "cbc78f845cace85f25277c6233f96347594ec2e7649717501f5c072adc626c73",
+          "importsFiles": [
+            "src/hook-utils.mjs",
+            "src/hooks.mjs"
+          ],
+          "path": "test/hook-utils.test.mjs",
+          "testFramework": "node --test"
+        },
+        {
+          "hash": "69165aa5f292e4ce66d576e0a1e04a947e4ecdf811971fd9fc25611d35198818",
           "importsFiles": [
             "src/hooks.mjs",
             "src/tool-profiles.mjs"
           ],
           "names": [
-            ".claude/hooks/pre-tool-use.mjs"
+            ".claude/hooks/pre-tool-use.mjs",
+            "src/hook-utils.mjs",
+            "src/specialist/capability-gate.mjs",
+            "src/specialist/conformance-floor.mjs"
           ],
           "path": "test/hooks.test.mjs",
           "testFramework": "node --test"
         },
         {
-          "hash": "db5c17e705b72f5cf3184218533b8bc9826db88156f86833111cb24d461b8a76",
+          "hash": "fffdb3816df849dd65d145e7519319ff942832487cd5bb2c3f73f46f53963990",
           "importOrder": [
             "src/specialist/recipe-card.mjs",
             "src/specialist/jury.mjs"
@@ -7390,7 +7902,7 @@
           "testFramework": "node --test"
         },
         {
-          "hash": "923b6e5686c0dfb1e8422d8f9182994f4d199654143eea470f21b4edd3aef589",
+          "hash": "d684870ee8a8489d94fc74f16b1d5712e4bdb693cac636aad384f9cde6c5057c",
           "importsFiles": [
             "src/knowledge/index.mjs"
           ],
@@ -7398,7 +7910,7 @@
           "testFramework": "node --test"
         },
         {
-          "hash": "b3d62b163322f008ffc0364c692311f2461cc0cb95c34556c9fdcb6b4fd7021a",
+          "hash": "d1e3589f9f17c52b3c6801755fdcb2adef83d2160f4f59d55cf38f940e4f3dd4",
           "importOrder": [
             "src/calibration.mjs",
             "src/packs.mjs",
@@ -7449,7 +7961,7 @@
           "testFramework": "node --test"
         },
         {
-          "hash": "c1be2a873d74e7c7f7bb08266a36268a2a69dd0d3f9878864662c43888914e40",
+          "hash": "5a3fd20ba45506ae5ec3799b2925045c1c9839b9eddb4b26334dcbb34dcbfa08",
           "importsFiles": [
             "src/mission-run.mjs",
             "src/mission.mjs"
@@ -7471,7 +7983,7 @@
           "testFramework": "node --test"
         },
         {
-          "hash": "af417c887d1f47307f7e37c3e5a3c8741ae4240f5a3856eb35223f242f9161ee",
+          "hash": "80066493795af91e0abd410c8a283d5df305e4e0d8fec843c06c7219afa3a980",
           "path": "test/packs-cmd.test.mjs",
           "spawns": [
             "bin/roleos.mjs"
@@ -7488,7 +8000,7 @@
           "testFramework": "node --test"
         },
         {
-          "hash": "f1b9b6f791a3a52a3c01def8c9db52df70b644c68adddb578dc92ae8c34ef200",
+          "hash": "6591c64ca9bf87eed7a21f2815d315414c957e69f057ae623a0b1be6fb59a76b",
           "importsFiles": [
             "src/specialist/recipe-card.mjs",
             "src/specialist/registry.mjs"
@@ -7500,13 +8012,15 @@
           "testFramework": "node --test"
         },
         {
-          "hash": "73bd6d4edd919f6cd85e530d08a08b8264dd7ac4837fbe9e299f5d8c07a710cd",
+          "hash": "cf2dd2b00fe9b16621f90cae0016d1c8ef9131d3ea626ec1fb74ab460364a847",
           "importsFiles": [
             "src/hooks.mjs",
             "src/specialist/capability-gate.mjs"
           ],
           "names": [
-            ".claude/hooks/pre-tool-use.mjs"
+            ".claude/hooks/pre-tool-use.mjs",
+            "src/specialist/conformance-consult.mjs",
+            "src/specialist/conformance-floor.mjs"
           ],
           "path": "test/regression-capability-hook.test.mjs",
           "testFramework": "node --test"
@@ -7520,7 +8034,7 @@
           "testFramework": "node --test"
         },
         {
-          "hash": "2054b2a7704b0289fdb0a75b1ff9985a2e979839478b7d9afcba99af8f0f3987",
+          "hash": "992ef9055c1e6d1954500439b6424a364fa49d56513551e9d7e408bf34fad669",
           "importOrder": [
             "src/run.mjs",
             "src/packs.mjs",
@@ -7584,7 +8098,7 @@
           "testFramework": "node --test"
         },
         {
-          "hash": "c4acfdd5d2d8c64a69fcde0be4359337461bb8779fc1429b1498dc9fb4efb4d8",
+          "hash": "a81dd95007675f706925dd4ec651d76bf305d71afb62c472058e65e2828fb4bb",
           "path": "test/review-ui-a11y.test.mjs",
           "testFramework": "node --test"
         },
@@ -7597,7 +8111,7 @@
           "testFramework": "node --test"
         },
         {
-          "hash": "bb464eb985280b47a3a95b11df7cc0551be1caa1edc6bc8cc4df24ce9aac09f7",
+          "hash": "4d1133e306ebd879eb901eb5304db88fc28d858205d1befe3146ba0bc77258cd",
           "names": [
             "bin/roleos.mjs"
           ],
@@ -7605,7 +8119,7 @@
           "testFramework": "node --test"
         },
         {
-          "hash": "5208ed05ab36a933756bb97f7a58e5f32325d6e92a1588e66fc8cf555c5bc4b4",
+          "hash": "d5d3704291ecad74475c85ed559d1370a86a44eb866dc02e570a062ced7fd6ca",
           "importsFiles": [
             "src/run.mjs"
           ],
@@ -7613,8 +8127,13 @@
           "testFramework": "node --test"
         },
         {
-          "hash": "086f9cac2659fda643cb00a590371f2299b13979a3b9766a912dd8e67494c4ee",
+          "hash": "39cae6cb8afdc8c5c6fc20970566a7983efeea381ae9524d7b7dd7256b9769c9",
+          "importOrder": [
+            "src/run.mjs",
+            "src/hooks.mjs"
+          ],
           "importsFiles": [
+            "src/hooks.mjs",
             "src/run.mjs"
           ],
           "path": "test/run.test.mjs",
@@ -7629,7 +8148,7 @@
           "testFramework": "node --test"
         },
         {
-          "hash": "cf572efcb0f1f7ce2d3612c490e3f3f8cfc98ad9733a67503c948d6d8c32face",
+          "hash": "777a9093d4b02ca4d4c28098d029eccce3917b1c7c4647cfdb43dc8647642053",
           "path": "test/site-a11y.test.mjs",
           "testFramework": "node --test"
         },
@@ -7643,15 +8162,22 @@
           "testFramework": "node --test"
         },
         {
-          "hash": "598efe4bced17e9f6f6431b25fac9948341e5ecf9a7ce42d7921551da23a1e31",
+          "hash": "5d3b479a090a90d141382818e76351713805715910641f312bc887e94d7a696d",
+          "importOrder": [
+            "src/specialist/client.mjs",
+            "src/specialist/url-policy.mjs",
+            "src/specialist/registry.mjs"
+          ],
           "importsFiles": [
-            "src/specialist/client.mjs"
+            "src/specialist/client.mjs",
+            "src/specialist/registry.mjs",
+            "src/specialist/url-policy.mjs"
           ],
           "path": "test/specialist-client.test.mjs",
           "testFramework": "node --test"
         },
         {
-          "hash": "e49ee5240a30a9f3860edb9b27cbbf243d9ef4c2b9ce74d6b87c9897b8b50f05",
+          "hash": "cad49c089950bb6397334a6705a5e13be6e07be0107670f9d27affd0378c08cd",
           "importsFiles": [
             "src/specialist/registry.mjs"
           ],
@@ -7670,7 +8196,7 @@
           "testFramework": "node --test"
         },
         {
-          "hash": "bdb400f463328194057efb8f5ec9ae5331c8cb08f62ae13c12e3ebcd05a789f4",
+          "hash": "81d36af55f2e98475b29fb48696e59db18ea296fcac9b0fba6c949e4fbf60a3d",
           "importOrder": [
             "src/specialist/dispatch.mjs",
             "src/specialist/registry.mjs",
@@ -7706,7 +8232,7 @@
           "testFramework": "node --test"
         },
         {
-          "hash": "ae7822ae640a260a9273d7952bb0fd0b400ea61236705566090f864792e853f2",
+          "hash": "80c098d8d9debce700cf6cb527cd6909dea9ba094bb5b68938ca04bbe56ff527",
           "importsFiles": [
             "src/specialist/field-log.mjs"
           ],
@@ -7722,7 +8248,7 @@
           "testFramework": "node --test"
         },
         {
-          "hash": "de3e94412932a191218349dc396b7a6c70e17468c9423051d7d733ff05a8d8b6",
+          "hash": "35faeb0abd86cd7aa60f485070ca33be89b52e05d0ce4d5bb8e0d05d58745eda",
           "importsFiles": [
             "src/specialist/record.mjs",
             "src/specialist/registry.mjs"
@@ -7739,7 +8265,7 @@
           "testFramework": "node --test"
         },
         {
-          "hash": "05912eb41d9375af714ab8ed901fe992ee70331c8f25ff416bbaf3d7bc567bef",
+          "hash": "1aa236391e717e9c86079816c4fe5011959334361a53e474a5ad8b63dc2451bd",
           "importOrder": [
             "src/specialist/shadow.mjs",
             "src/specialist/events.mjs"
@@ -7768,11 +8294,32 @@
           "testFramework": "node --test"
         },
         {
-          "hash": "d35a48796a9b014f9e45333e5d454456c03933ca1d770aede59aea43ee8c1eb5",
+          "hash": "6fc31ae3a00dbfe70175d7c6bcc7fa89d374358489c7f1a371d94dd3001d239d",
+          "importOrder": [
+            "src/swarm/build-gate.mjs",
+            "src/mission-run.mjs",
+            "src/run.mjs"
+          ],
           "importsFiles": [
+            "src/mission-run.mjs",
+            "src/run.mjs",
             "src/swarm/build-gate.mjs"
           ],
           "path": "test/swarm-build-gate.test.mjs",
+          "testFramework": "node --test"
+        },
+        {
+          "hash": "62dc6cd653083ef039414debb975d451012dd4a0d0c0d56c32167e32d4dc813a",
+          "importsFiles": [
+            "src/run.mjs"
+          ],
+          "names": [
+            "src/knowledge/index.mjs"
+          ],
+          "path": "test/swarm-cmd.test.mjs",
+          "spawns": [
+            "bin/roleos.mjs"
+          ],
           "testFramework": "node --test"
         },
         {
@@ -7784,7 +8331,7 @@
           "testFramework": "node --test"
         },
         {
-          "hash": "fe55ae46d9a1bcdedd8b68193d6ff86ea39bfc6763181d1dab1041f6557a9ed0",
+          "hash": "b18835231987c95dfb3a535f75947eb838dbc1d9a1f9220f663c6ec0dcbbd7c6",
           "importOrder": [
             "src/swarm/exit-condition.mjs",
             "src/mission-run.mjs",
@@ -7807,7 +8354,7 @@
           "testFramework": "node --test"
         },
         {
-          "hash": "f6aabbce0ce9ca417d699dc475cd4a709510b78d2338772beab6544e5083f421",
+          "hash": "f48a9049ac8017baf494f7038d120f37e66839905ed47e0a2a06cf7516e329ad",
           "importOrder": [
             "src/route.mjs",
             "src/packs.mjs",
@@ -7839,7 +8386,7 @@
           "testFramework": "node --test"
         },
         {
-          "hash": "15ade47580228c828dcbf244427e6bd9114421fa645407176e4f52d8b65df74e",
+          "hash": "1c0930123406576ca37e1546ed00ec6be4de12250d6de5e87f3f9017aff85413",
           "importsFiles": [
             "src/trial.mjs"
           ],
@@ -7847,7 +8394,7 @@
           "testFramework": "node --test"
         },
         {
-          "hash": "218e2e23f702875a38c9825b8931e93561e5b4c99385178afed5e87115b5b73f",
+          "hash": "de96a2491449526abdd80c1dbe98353de0219a190dfe55a53172712d5af1c07d",
           "importOrder": [
             "src/verify-citations.mjs",
             "src/verify-citations-cmd.mjs"
@@ -7920,11 +8467,14 @@
       "externals": 0,
       "files": [
         {
+          "entry": "audit",
+          "entryRule": 1,
           "exports": [
             "audit"
           ],
           "hash": "18a3b62747f7f21c32ff54f7396f807b1675586f995e5b27170fece2831fa979",
-          "path": "tools/conformance-dataset/audit.py"
+          "path": "tools/conformance-dataset/audit.py",
+          "sequences": []
         },
         {
           "exports": [
@@ -7943,6 +8493,8 @@
           "path": "tools/conformance-dataset/author_l4.py"
         },
         {
+          "entry": "main",
+          "entryRule": 1,
           "exports": [
             "build",
             "load_corpus",
@@ -7952,17 +8504,36 @@
             "split_tool_atomic"
           ],
           "hash": "e52977895000080a17a044229f6533698aacab0be74a06aa4236ba8e6dd0a50f",
-          "importOrder": [
-            "tools/conformance-dataset/config.py",
-            "tools/conformance-dataset/conformance_puzzles.py",
-            "tools/conformance-dataset/audit.py"
-          ],
           "importsFiles": [
             "tools/conformance-dataset/audit.py",
             "tools/conformance-dataset/config.py",
             "tools/conformance-dataset/conformance_puzzles.py"
           ],
-          "path": "tools/conformance-dataset/build_conformance_dataset.py"
+          "path": "tools/conformance-dataset/build_conformance_dataset.py",
+          "sequences": [
+            {
+              "calls": [
+                {
+                  "line": 93,
+                  "name": "to_sft",
+                  "target": {
+                    "file": "tools/conformance-dataset/conformance_puzzles.py"
+                  }
+                },
+                {
+                  "line": 102,
+                  "name": "audit",
+                  "target": {
+                    "file": "tools/conformance-dataset/audit.py"
+                  }
+                }
+              ],
+              "exported": true,
+              "invokedAtTopLevel": true,
+              "isDefaultExport": false,
+              "name": "main"
+            }
+          ]
         },
         {
           "hash": "4617bdd780c48f928f3fe8217700485aa074697511702a08889ed49ed39aa042",
@@ -7996,6 +8567,8 @@
           "path": "tools/conformance-dataset/certify/x-cat-conformance.json"
         },
         {
+          "entry": "main",
+          "entryRule": 1,
           "exports": [
             "bootstrap_ci",
             "fail_unscored",
@@ -8016,7 +8589,8 @@
           "importsFiles": [
             "tools/conformance-dataset/config.py"
           ],
-          "path": "tools/conformance-dataset/certify_conformance.py"
+          "path": "tools/conformance-dataset/certify_conformance.py",
+          "sequences": []
         },
         {
           "hash": "7dc67f906e3535e12f3e5fb8405e36dcb5201e9d1ae3853fee4d1196dd56ad60",
@@ -8201,6 +8775,8 @@
           "path": "tools/conformance-dataset/ood_floor_gate.mjs"
         },
         {
+          "entry": "main",
+          "entryRule": 1,
           "exports": [
             "check",
             "main",
@@ -8218,9 +8794,79 @@
           "selfRun": {
             "in": "tools/conformance-dataset",
             "run": "python test_certify_ship_stamp.py"
-          }
+          },
+          "sequences": [
+            {
+              "calls": [
+                {
+                  "line": 26,
+                  "name": "is_ship_pin",
+                  "target": {
+                    "file": "tools/conformance-dataset/certify_conformance.py"
+                  }
+                }
+              ],
+              "exported": true,
+              "invokedAtTopLevel": false,
+              "isDefaultExport": false,
+              "name": "test_is_ship_pin_requires_ship_true"
+            },
+            {
+              "calls": [
+                {
+                  "line": 54,
+                  "name": "stamp_receipt",
+                  "target": {
+                    "file": "tools/conformance-dataset/certify_conformance.py"
+                  }
+                },
+                {
+                  "line": 58,
+                  "name": "is_ship_pin",
+                  "target": {
+                    "file": "tools/conformance-dataset/certify_conformance.py"
+                  }
+                },
+                {
+                  "line": 59,
+                  "name": "stamp_receipt",
+                  "target": {
+                    "file": "tools/conformance-dataset/certify_conformance.py"
+                  }
+                },
+                {
+                  "line": 61,
+                  "name": "is_ship_pin",
+                  "target": {
+                    "file": "tools/conformance-dataset/certify_conformance.py"
+                  }
+                }
+              ],
+              "exported": true,
+              "invokedAtTopLevel": false,
+              "isDefaultExport": false,
+              "name": "test_stamp_receipt_andon_on_fc"
+            },
+            {
+              "calls": [
+                {
+                  "line": 79,
+                  "name": "is_ship_pin",
+                  "target": {
+                    "file": "tools/conformance-dataset/certify_conformance.py"
+                  }
+                }
+              ],
+              "exported": true,
+              "invokedAtTopLevel": false,
+              "isDefaultExport": false,
+              "name": "test_committed_certify_files_are_not_pins"
+            }
+          ]
         },
         {
+          "entry": "main",
+          "entryRule": 1,
           "exports": [
             "check",
             "main",
@@ -8239,9 +8885,65 @@
           "selfRun": {
             "in": "tools/conformance-dataset",
             "run": "python test_empty_write_gate.py"
-          }
+          },
+          "sequences": [
+            {
+              "calls": [
+                {
+                  "line": 31,
+                  "name": "audit",
+                  "target": {
+                    "file": "tools/conformance-dataset/audit.py"
+                  }
+                }
+              ],
+              "exported": true,
+              "invokedAtTopLevel": false,
+              "isDefaultExport": false,
+              "name": "test_audit_empty_and_no_pair_id_fail"
+            },
+            {
+              "calls": [
+                {
+                  "line": 46,
+                  "name": "refuse_empty_replace",
+                  "target": {
+                    "file": "tools/conformance-dataset/build_conformance_dataset.py"
+                  }
+                }
+              ],
+              "exported": true,
+              "invokedAtTopLevel": false,
+              "isDefaultExport": false,
+              "name": "test_refuse_empty_replace"
+            },
+            {
+              "calls": [
+                {
+                  "line": 61,
+                  "name": "refuse_empty_replace",
+                  "target": {
+                    "file": "tools/conformance-dataset/build_conformance_dataset.py"
+                  }
+                },
+                {
+                  "line": 62,
+                  "name": "_write_jsonl",
+                  "target": {
+                    "file": "tools/conformance-dataset/build_conformance_dataset.py"
+                  }
+                }
+              ],
+              "exported": true,
+              "invokedAtTopLevel": false,
+              "isDefaultExport": false,
+              "name": "test_empty_exam_does_not_replace_prior"
+            }
+          ]
         },
         {
+          "entry": "check",
+          "entryRule": 1,
           "hash": "712e97f569720447e0ab515cbf49a43277ae8c99d7e9a881470ece241af733c8",
           "importsFiles": [
             "tools/conformance-dataset/ood_floor_gate.mjs"
@@ -8251,7 +8953,8 @@
           "selfRun": {
             "in": "tools/conformance-dataset",
             "run": "node test_ood_floor_gate.mjs"
-          }
+          },
+          "sequences": []
         },
         {
           "hash": "04311ed32536d074d5fc307bf3e7aacceb2f79aa3cf6c2766bc541d4dfc7f015",
@@ -8642,7 +9345,7 @@
           "path": "tools/token-budget-dataset/harvester/split.py"
         },
         {
-          "hash": "45d093dd68691d21ca2781b250bdaef386e42ae397f67affc48f116846e0e069",
+          "hash": "a335a0ec2ee75f61825b043c63923200eaa6d8e4e370247f3dc954254e0ddc56",
           "path": "tools/token-budget-dataset/review-ui/index.html"
         },
         {
@@ -9107,7 +9810,7 @@
   ],
   "doors": [
     {
-      "checksCount": 0,
+      "checksCount": 3,
       "commands": [
         {
           "dir": "",
@@ -9131,6 +9834,22 @@
           "programs": [
             "npm"
           ],
+          "step": "Lint"
+        },
+        {
+          "dir": "",
+          "job": "test",
+          "programs": [
+            "npm"
+          ],
+          "step": "Typecheck"
+        },
+        {
+          "dir": "",
+          "job": "test",
+          "programs": [
+            "npm"
+          ],
           "step": "Security audit (root)"
         },
         {
@@ -9139,15 +9858,7 @@
           "programs": [
             "npm"
           ],
-          "step": "Security audit (site)"
-        },
-        {
-          "dir": "",
-          "job": "test",
-          "programs": [
-            "npm"
-          ],
-          "step": "6"
+          "step": "7"
         },
         {
           "dir": "",
@@ -9163,7 +9874,7 @@
           "programs": [
             "npm"
           ],
-          "step": "10"
+          "step": "11"
         },
         {
           "dir": "tools/token-budget-dataset",
@@ -9172,6 +9883,39 @@
             "python"
           ],
           "step": "Token-budget harvester tests"
+        },
+        {
+          "dir": "tools/conformance-dataset",
+          "job": "test",
+          "programs": [
+            "node",
+            "python"
+          ],
+          "step": "Conformance dataset tool tests"
+        },
+        {
+          "dir": "site",
+          "job": "site",
+          "programs": [
+            "npm"
+          ],
+          "step": "Install site dependencies"
+        },
+        {
+          "dir": "",
+          "job": "site",
+          "programs": [
+            "npm"
+          ],
+          "step": "Security audit (site)"
+        },
+        {
+          "dir": "site",
+          "job": "site",
+          "programs": [
+            "npm"
+          ],
+          "step": "Build Astro site"
         }
       ],
       "elsewhere": [],
@@ -9219,9 +9963,38 @@
                   "range": ">=3.12.0 <3.13.0-0"
                 }
               ],
-              "step": "Set up Python for the harvester tests",
+              "step": "Set up Python for tool tests",
               "uses": "actions/setup-python",
               "version": "3.12"
+            }
+          ]
+        },
+        {
+          "basis": "declared",
+          "name": "site",
+          "runsOn": [
+            {
+              "labels": [
+                "ubuntu-latest"
+              ],
+              "platform": {
+                "cpu": "x64",
+                "libc": "glibc",
+                "os": "linux"
+              }
+            }
+          ],
+          "setup": [
+            {
+              "ranges": [
+                {
+                  "from": "22",
+                  "range": ">=22.0.0 <23.0.0-0"
+                }
+              ],
+              "step": "1",
+              "uses": "actions/setup-node",
+              "version": "22"
             }
           ]
         },
@@ -9257,31 +10030,71 @@
           "files": 1
         },
         {
+          "boundary": "site",
+          "depth": 0,
+          "files": 6
+        },
+        {
+          "boundary": "src",
+          "depth": 0,
+          "files": 80
+        },
+        {
           "boundary": "test",
           "depth": 0,
-          "files": 79
+          "files": 82
         },
         {
           "boundary": "tools",
           "depth": 0,
-          "files": 16
-        },
-        {
-          "boundary": "src",
-          "depth": 1,
-          "enters": {
-            "file": "src/init.mjs",
-            "from": "bin/roleos.mjs"
-          },
-          "files": 75
+          "files": 25
         }
       ],
       "readers": [],
       "runs": [
         {
+          "directory": true,
+          "job": "test",
+          "matched": true,
+          "path": "bin/",
+          "runKind": "checks",
+          "via": "eslint eslint.config.js"
+        },
+        {
           "job": "test",
           "path": "bin/roleos.mjs",
           "runKind": "executes"
+        },
+        {
+          "job": "site",
+          "matched": true,
+          "path": "site/astro.config.mjs",
+          "runKind": "executes",
+          "via": "astro build"
+        },
+        {
+          "directory": true,
+          "job": "site",
+          "matched": true,
+          "path": "site/src/",
+          "runKind": "executes",
+          "via": "astro build"
+        },
+        {
+          "directory": true,
+          "job": "test",
+          "matched": true,
+          "path": "src/",
+          "runKind": "checks",
+          "via": "eslint eslint.config.js"
+        },
+        {
+          "directory": true,
+          "job": "test",
+          "matched": true,
+          "path": "test/",
+          "runKind": "checks",
+          "via": "eslint eslint.config.js"
         },
         {
           "job": "test",
@@ -9347,6 +10160,12 @@
           "job": "test",
           "matched": true,
           "path": "test/citation-panel.test.mjs",
+          "runKind": "executes"
+        },
+        {
+          "job": "test",
+          "matched": true,
+          "path": "test/cli-args.test.mjs",
           "runKind": "executes"
         },
         {
@@ -9431,6 +10250,12 @@
           "job": "test",
           "matched": true,
           "path": "test/fuzz.test.js",
+          "runKind": "executes"
+        },
+        {
+          "job": "test",
+          "matched": true,
+          "path": "test/hook-utils.test.mjs",
           "runKind": "executes"
         },
         {
@@ -9706,6 +10531,12 @@
         {
           "job": "test",
           "matched": true,
+          "path": "test/swarm-cmd.test.mjs",
+          "runKind": "executes"
+        },
+        {
+          "job": "test",
+          "matched": true,
           "path": "test/swarm-domain-detect.test.mjs",
           "runKind": "executes"
         },
@@ -9759,11 +10590,26 @@
         },
         {
           "job": "test",
+          "path": "tools/conformance-dataset/test_certify_ship_stamp.py",
+          "runKind": "executes"
+        },
+        {
+          "job": "test",
+          "path": "tools/conformance-dataset/test_empty_write_gate.py",
+          "runKind": "executes"
+        },
+        {
+          "job": "test",
+          "path": "tools/conformance-dataset/test_ood_floor_gate.mjs",
+          "runKind": "executes"
+        },
+        {
+          "job": "test",
           "path": "tools/token-budget-dataset/test_harvester.py",
           "runKind": "executes"
         }
       ],
-      "runsCount": 81,
+      "runsCount": 92,
       "secrets": [],
       "sends": {
         "deploysPages": false,
@@ -9779,20 +10625,20 @@
       "tests": [
         {
           "coverage": true,
-          "files": 79,
+          "files": 82,
           "job": "test",
           "junit": true,
           "runner": "node --test",
-          "step": "6",
+          "step": "7",
           "through": [
             "npm test"
           ]
         },
         {
-          "files": 79,
+          "files": 82,
           "job": "test",
           "runner": "node --test",
-          "step": "10",
+          "step": "11",
           "through": [
             "npm run verify"
           ]
@@ -9803,6 +10649,20 @@
           "job": "test",
           "runner": "python",
           "step": "Token-budget harvester tests"
+        },
+        {
+          "dir": "tools/conformance-dataset",
+          "files": 2,
+          "job": "test",
+          "runner": "python",
+          "step": "Conformance dataset tool tests"
+        },
+        {
+          "dir": "tools/conformance-dataset",
+          "files": 0,
+          "job": "test",
+          "runner": "node --test",
+          "step": "Conformance dataset tool tests"
         }
       ],
       "triggers": [
@@ -9810,6 +10670,9 @@
           "event": "pull_request"
         },
         {
+          "branches": [
+            "main"
+          ],
           "event": "push",
           "paths": [
             ".claude/role-os/**",
@@ -9817,15 +10680,15 @@
             "atlas/**",
             "bin/**",
             "codecov.yml",
+            "eslint.config.js",
             "package-lock.json",
             "package.json",
-            "site/astro.config.mjs",
-            "site/package-lock.json",
-            "site/package.json",
+            "site/**",
             "src/**",
             "starter-pack/**",
             "test/**",
-            "tools/**"
+            "tools/**",
+            "tsconfig.json"
           ]
         },
         {
@@ -9834,7 +10697,8 @@
       ],
       "untrackedLandings": [
         ".claude/calibration",
-        ".claude/calibration/outcome-ledger.jsonl"
+        ".claude/calibration/outcome-ledger.jsonl",
+        ".claude/hooks/session-state.json"
       ],
       "uses": [
         "actions/checkout",
@@ -9989,7 +10853,7 @@
       "usesWorkflowToken": false
     },
     {
-      "checksCount": 0,
+      "checksCount": 3,
       "commands": [
         {
           "dir": "",
@@ -10005,7 +10869,31 @@
           "programs": [
             "npm"
           ],
-          "step": "3"
+          "step": "Security audit"
+        },
+        {
+          "dir": "",
+          "job": "publish",
+          "programs": [
+            "npm"
+          ],
+          "step": "4"
+        },
+        {
+          "dir": "",
+          "job": "publish",
+          "programs": [
+            "npm"
+          ],
+          "step": "5"
+        },
+        {
+          "dir": "",
+          "job": "publish",
+          "programs": [
+            "npm"
+          ],
+          "step": "6"
         },
         {
           "dir": "",
@@ -10028,6 +10916,27 @@
           "dir": "",
           "job": "publish",
           "programs": [
+            "grep",
+            "mv"
+          ],
+          "step": "Scrub _authToken from .npmrc for clean OIDC publish"
+        },
+        {
+          "dir": "",
+          "job": "publish",
+          "programs": [
+            "node",
+            "npm"
+          ],
+          "step": "Ensure npm >= 11.5.0 for OIDC Trusted Publishing"
+        },
+        {
+          "dir": "",
+          "job": "publish",
+          "programs": [
+            "1",
+            "echo",
+            "node",
             "npm"
           ],
           "step": "Publish to npm via Trusted Publishing (OIDC)"
@@ -10071,13 +10980,13 @@
             {
               "ranges": [
                 {
-                  "from": "24",
-                  "range": ">=24.0.0 <25.0.0-0"
+                  "from": "22",
+                  "range": ">=22.0.0 <23.0.0-0"
                 }
               ],
               "step": "1",
               "uses": "actions/setup-node",
-              "version": "24"
+              "version": "22"
             }
           ]
         }
@@ -10097,22 +11006,52 @@
       "pushes": false,
       "reach": [
         {
-          "boundary": "test",
+          "boundary": "bin",
           "depth": 0,
-          "files": 79
+          "files": 1
         },
         {
           "boundary": "src",
-          "depth": 1,
-          "enters": {
-            "file": "src/artifacts.mjs",
-            "from": "test/artifacts.test.mjs"
-          },
-          "files": 60
+          "depth": 0,
+          "files": 80
+        },
+        {
+          "boundary": "test",
+          "depth": 0,
+          "files": 82
         }
       ],
       "readers": [],
       "runs": [
+        {
+          "directory": true,
+          "job": "publish",
+          "matched": true,
+          "path": "bin/",
+          "runKind": "checks",
+          "via": "eslint eslint.config.js"
+        },
+        {
+          "job": "publish",
+          "path": "bin/roleos.mjs",
+          "runKind": "executes"
+        },
+        {
+          "directory": true,
+          "job": "publish",
+          "matched": true,
+          "path": "src/",
+          "runKind": "checks",
+          "via": "eslint eslint.config.js"
+        },
+        {
+          "directory": true,
+          "job": "publish",
+          "matched": true,
+          "path": "test/",
+          "runKind": "checks",
+          "via": "eslint eslint.config.js"
+        },
         {
           "job": "publish",
           "matched": true,
@@ -10177,6 +11116,12 @@
           "job": "publish",
           "matched": true,
           "path": "test/citation-panel.test.mjs",
+          "runKind": "executes"
+        },
+        {
+          "job": "publish",
+          "matched": true,
+          "path": "test/cli-args.test.mjs",
           "runKind": "executes"
         },
         {
@@ -10261,6 +11206,12 @@
           "job": "publish",
           "matched": true,
           "path": "test/fuzz.test.js",
+          "runKind": "executes"
+        },
+        {
+          "job": "publish",
+          "matched": true,
+          "path": "test/hook-utils.test.mjs",
           "runKind": "executes"
         },
         {
@@ -10536,6 +11487,12 @@
         {
           "job": "publish",
           "matched": true,
+          "path": "test/swarm-cmd.test.mjs",
+          "runKind": "executes"
+        },
+        {
+          "job": "publish",
+          "matched": true,
           "path": "test/swarm-domain-detect.test.mjs",
           "runKind": "executes"
         },
@@ -10588,7 +11545,7 @@
           "runKind": "executes"
         }
       ],
-      "runsCount": 79,
+      "runsCount": 86,
       "secrets": [],
       "sends": {
         "deploysPages": false,
@@ -10603,12 +11560,12 @@
       "stages": [],
       "tests": [
         {
-          "files": 79,
+          "files": 82,
           "job": "publish",
           "runner": "node --test",
-          "step": "3",
+          "step": "6",
           "through": [
-            "npm test"
+            "npm run verify"
           ]
         }
       ],
@@ -10625,7 +11582,8 @@
       ],
       "untrackedLandings": [
         ".claude/calibration",
-        ".claude/calibration/outcome-ledger.jsonl"
+        ".claude/calibration/outcome-ledger.jsonl",
+        ".claude/hooks/session-state.json"
       ],
       "uses": [
         "actions/checkout",
@@ -10723,7 +11681,7 @@
           "boundary": "src",
           "depth": 1,
           "enters": {
-            "file": "src/init.mjs",
+            "file": "src/swarm-cmd.mjs",
             "from": "bin/roleos.mjs"
           },
           "files": 66
@@ -10752,7 +11710,8 @@
       "triggers": [],
       "untrackedLandings": [
         ".claude/calibration",
-        ".claude/calibration/outcome-ledger.jsonl"
+        ".claude/calibration/outcome-ledger.jsonl",
+        ".claude/hooks/session-state.json"
       ],
       "uses": [],
       "usesWorkflowToken": false
@@ -10788,8 +11747,8 @@
   ],
   "engine": "1.28.0",
   "generatedFrom": {
-    "commit": "b41c45e53bc219aaa945f6d25b48beffe1ea7ffa",
-    "tracked": 649
+    "commit": "1216949cbe6bfcad3888b6b8ccb969ff45689192",
+    "tracked": 659
   },
   "landings": [
     {
@@ -10798,6 +11757,11 @@
           "by": "audit-manifest.json",
           "call": "configuration",
           "confidence": "config"
+        },
+        {
+          "by": "eslint.config.js",
+          "call": "literal",
+          "confidence": "ast"
         }
       ],
       "target": ".claude",
@@ -10860,6 +11824,12 @@
           "confidence": "config"
         },
         {
+          "by": "test/capability-gate.test.mjs",
+          "call": "literal",
+          "confidence": "ast",
+          "fromTests": true
+        },
+        {
           "by": "test/hooks.test.mjs",
           "call": "literal",
           "confidence": "ast",
@@ -10868,6 +11838,23 @@
       ],
       "target": ".claude/hooks",
       "writers": []
+    },
+    {
+      "readers": [
+        {
+          "by": "src/hook-utils.mjs",
+          "call": "existsSync",
+          "confidence": "ast"
+        }
+      ],
+      "target": ".claude/hooks*.warned",
+      "tracked": false,
+      "writers": [
+        {
+          "by": "src/hook-utils.mjs",
+          "confidence": "ast"
+        }
+      ]
     },
     {
       "readers": [
@@ -10884,6 +11871,46 @@
     {
       "readers": [
         {
+          "by": "src/hook-utils.mjs",
+          "call": "readFileSync",
+          "confidence": "ast"
+        },
+        {
+          "by": "src/hook-utils.mjs",
+          "call": "statSync",
+          "confidence": "ast"
+        }
+      ],
+      "target": ".claude/hooks/session-state.json",
+      "tracked": false,
+      "writers": [
+        {
+          "by": "src/hook-utils.mjs",
+          "confidence": "ast"
+        }
+      ]
+    },
+    {
+      "readers": [
+        {
+          "by": "test/capability-gate.test.mjs",
+          "call": "literal",
+          "confidence": "ast",
+          "fromTests": true
+        }
+      ],
+      "target": ".claude/role-os",
+      "writers": []
+    },
+    {
+      "readers": [
+        {
+          "by": "test/capability-gate.test.mjs",
+          "call": "literal",
+          "confidence": "ast",
+          "fromTests": true
+        },
+        {
           "by": "test/live-tool-contracts.test.mjs",
           "call": "existsSync",
           "confidence": "ast",
@@ -10892,6 +11919,12 @@
         {
           "by": "test/live-tool-contracts.test.mjs",
           "call": "readFileSync",
+          "confidence": "ast",
+          "fromTests": true
+        },
+        {
+          "by": "test/regression-capability-hook.test.mjs",
+          "call": "literal",
           "confidence": "ast",
           "fromTests": true
         }
@@ -10907,32 +11940,19 @@
     {
       "readers": [
         {
-          "by": "src/specialist/record.mjs",
-          "call": "existsSync",
-          "confidence": "ast"
+          "by": "test/capability-gate.test.mjs",
+          "call": "literal",
+          "confidence": "ast",
+          "fromTests": true
         },
         {
-          "by": "src/specialist/record.mjs",
-          "call": "readFile",
-          "confidence": "ast"
-        },
-        {
-          "by": "src/specialist/record.mjs",
-          "call": "readFileSync",
-          "confidence": "ast"
-        },
-        {
-          "by": "src/specialist/record.mjs",
-          "call": "readdir",
-          "confidence": "ast"
-        },
-        {
-          "by": "src/specialist/record.mjs",
-          "call": "readdirSync",
-          "confidence": "ast"
+          "by": "test/regression-capability-hook.test.mjs",
+          "call": "literal",
+          "confidence": "ast",
+          "fromTests": true
         }
       ],
-      "target": ".claude/runs",
+      "target": ".claude/settings.json",
       "writers": []
     },
     {
@@ -10978,21 +11998,10 @@
     {
       "readers": [
         {
-          "by": "src/specialist/record.mjs",
-          "call": "existsSync",
+          "by": "src/specialist/dispatch.mjs",
+          "call": "get",
           "confidence": "ast"
         },
-        {
-          "by": "src/specialist/record.mjs",
-          "call": "readFile",
-          "confidence": "ast"
-        }
-      ],
-      "target": ".role-os/specialist-events.jsonl",
-      "writers": []
-    },
-    {
-      "readers": [
         {
           "by": "src/specialist/record.mjs",
           "call": "existsSync",
@@ -11005,18 +12014,8 @@
     {
       "readers": [
         {
-          "by": "src/specialist/record.mjs",
-          "call": "existsSync",
-          "confidence": "ast"
-        },
-        {
-          "by": "src/specialist/record.mjs",
-          "call": "readFile",
-          "confidence": "ast"
-        },
-        {
-          "by": "src/specialist/record.mjs",
-          "call": "readFileSync",
+          "by": "src/specialist/dispatch.mjs",
+          "call": "literal",
           "confidence": "ast"
         }
       ],
@@ -11125,7 +12124,7 @@
         },
         {
           "by": "test/cli.test.mjs",
-          "call": "literal",
+          "call": "readFileSync",
           "confidence": "ast",
           "fromTests": true
         },
@@ -11196,6 +12195,12 @@
           "fromTests": true
         },
         {
+          "by": "test/swarm-cmd.test.mjs",
+          "call": "literal",
+          "confidence": "ast",
+          "fromTests": true
+        },
+        {
           "by": "test/version.test.mjs",
           "call": "literal",
           "confidence": "ast",
@@ -11214,6 +12219,17 @@
         }
       ],
       "target": "design/specialist-training-programs.md",
+      "writers": []
+    },
+    {
+      "readers": [
+        {
+          "by": "eslint.config.js",
+          "call": "literal",
+          "confidence": "ast"
+        }
+      ],
+      "target": "dossier",
       "writers": []
     },
     {
@@ -11521,6 +12537,12 @@
           "confidence": "weak"
         },
         {
+          "by": "test/capability-gate.test.mjs",
+          "call": "literal",
+          "confidence": "ast",
+          "fromTests": true
+        },
+        {
           "by": "test/cli.test.mjs",
           "call": "readFileSync",
           "confidence": "ast",
@@ -11534,6 +12556,17 @@
         }
       ],
       "target": "package.json",
+      "writers": []
+    },
+    {
+      "readers": [
+        {
+          "by": "eslint.config.js",
+          "call": "literal",
+          "confidence": "ast"
+        }
+      ],
+      "target": "site",
       "writers": []
     },
     {
@@ -11768,9 +12801,26 @@
     {
       "readers": [
         {
+          "by": "src/hooks.mjs",
+          "call": "literal",
+          "confidence": "ast"
+        }
+      ],
+      "target": "src/hook-utils.mjs",
+      "writers": []
+    },
+    {
+      "readers": [
+        {
           "by": "audit-manifest.json",
           "call": "configuration",
           "confidence": "config"
+        },
+        {
+          "by": "test/hooks.test.mjs",
+          "call": "readFileSync",
+          "confidence": "ast",
+          "fromTests": true
         }
       ],
       "target": "src/hooks.mjs",
@@ -11998,6 +13048,28 @@
     {
       "readers": [
         {
+          "by": "src/hooks.mjs",
+          "call": "literal",
+          "confidence": "ast"
+        }
+      ],
+      "target": "src/specialist/capability-gate.mjs",
+      "writers": []
+    },
+    {
+      "readers": [
+        {
+          "by": "src/hooks.mjs",
+          "call": "literal",
+          "confidence": "ast"
+        }
+      ],
+      "target": "src/specialist/conformance-floor.mjs",
+      "writers": []
+    },
+    {
+      "readers": [
+        {
           "by": "test/jury.test.mjs",
           "call": "readFileSync",
           "confidence": "ast",
@@ -12035,6 +13107,11 @@
           "by": "audit-manifest.json",
           "call": "configuration",
           "confidence": "config"
+        },
+        {
+          "by": "eslint.config.js",
+          "call": "literal",
+          "confidence": "ast"
         },
         {
           "by": "src/fs-utils.mjs",
@@ -12422,6 +13499,11 @@
     {
       "readers": [
         {
+          "by": "eslint.config.js",
+          "call": "literal",
+          "confidence": "ast"
+        },
+        {
           "by": "tools/conformance-dataset/merge_corpus.py",
           "call": "get",
           "confidence": "ast"
@@ -12458,7 +13540,10 @@
       "writers": [
         {
           "by": "tools/conformance-dataset/build_conformance_dataset.py",
-          "confidence": "ast"
+          "confidence": "ast",
+          "unless": [
+            "main"
+          ]
         },
         {
           "by": "tools/conformance-dataset/build_tool_constraints.mjs",
@@ -12681,14 +13766,14 @@
       "path": "package.json",
       "role": "root",
       "roleFrom": "the root manifest",
-      "version": "2.12.3"
+      "version": "2.12.6"
     },
     {
       "name": "site",
       "path": "site/package.json",
       "private": true,
       "role": "installed",
-      "roleFrom": "door Deploy site to GitHub Pages, job build, step Install site dependencies: npm ci in site",
+      "roleFrom": "door CI, job site, step Install site dependencies: npm ci in site",
       "version": "0.0.1"
     }
   ],
@@ -12698,10 +13783,50 @@
       "field": "devDependencies",
       "kind": "registry",
       "manifest": "package.json",
+      "name": "@eslint/js",
+      "purl": "pkg:npm/%40eslint/js",
+      "range": "^9.39.0",
+      "version": "9.39.5",
+      "versionFrom": "package-lock.json"
+    },
+    {
+      "field": "devDependencies",
+      "kind": "registry",
+      "manifest": "package.json",
+      "name": "@types/node",
+      "purl": "pkg:npm/%40types/node",
+      "range": "^22.0.0",
+      "version": "22.20.8",
+      "versionFrom": "package-lock.json"
+    },
+    {
+      "field": "devDependencies",
+      "kind": "registry",
+      "manifest": "package.json",
+      "name": "eslint",
+      "purl": "pkg:npm/eslint",
+      "range": "^9.39.0",
+      "version": "9.39.5",
+      "versionFrom": "package-lock.json"
+    },
+    {
+      "field": "devDependencies",
+      "kind": "registry",
+      "manifest": "package.json",
       "name": "fast-check",
       "purl": "pkg:npm/fast-check",
       "range": "^4.11.0",
       "version": "4.11.0",
+      "versionFrom": "package-lock.json"
+    },
+    {
+      "field": "devDependencies",
+      "kind": "registry",
+      "manifest": "package.json",
+      "name": "typescript",
+      "purl": "pkg:npm/typescript",
+      "range": "^5.8.0",
+      "version": "5.9.3",
       "versionFrom": "package-lock.json"
     },
     {
@@ -12766,17 +13891,14 @@
       "name": "role-os",
       "purl": "pkg:npm/role-os",
       "repository": "https://github.com/mcp-tool-shop-org/role-os",
-      "version": "2.12.3"
+      "version": "2.12.6"
     }
   ],
   "submodules": [],
   "symlinks": [],
-  "testFiles": 84,
+  "testFiles": 87,
   "testsNotRun": [
-    "tools/conformance-dataset/live-tools/test_prep_inputs_empty.mjs",
-    "tools/conformance-dataset/test_certify_ship_stamp.py",
-    "tools/conformance-dataset/test_empty_write_gate.py",
-    "tools/conformance-dataset/test_ood_floor_gate.mjs"
+    "tools/conformance-dataset/live-tools/test_prep_inputs_empty.mjs"
   ],
   "unassigned": []
 }

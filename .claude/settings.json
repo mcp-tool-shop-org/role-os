@@ -2,7 +2,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|Read|Glob|Grep|Write|Edit|NotebookEdit|WebFetch|WebSearch|Agent|mcp__.*",
+        "matcher": "Bash|Read|Glob|Grep|Write|Edit|MultiEdit|NotebookEdit|WebFetch|WebSearch|Agent|mcp__.*",
         "hooks": [
           {
             "type": "command",
