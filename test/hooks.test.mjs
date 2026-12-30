@@ -582,7 +582,7 @@ describe("signed session state & fail-closed corruption handling (723ae70d, 2d87
     assert.equal(readFileSync(statePath, "utf-8"), tamperedText);
   });
 
-  it("handles concurrent saveSessionState calls without leaving corrupt JSON", () => {
+  it("handles repeated saveSessionState calls without leaving corrupt JSON", () => {
     setup();
     for (let i = 0; i < 20; i++) {
       saveSessionState(TEST_DIR, { activeRole: "Test Engineer", promptCount: i, toolsUsed: ["Read"] });

@@ -24,6 +24,10 @@ import {
   warnOnce,
   readVerifiedSessionState,
   writeVerifiedSessionState,
+  updateSessionState,
+  startSession,
+  recordPrompt,
+  recordTool,
 } from "./hook-utils.mjs";
 import { TOOL_PROFILES } from "./tool-profiles.mjs";
 
@@ -184,7 +188,7 @@ export function getSessionState(cwd) {
 }
 
 /**
- * Save signed session state atomically (unique tmp + rename with Windows fallback).
+ * Save signed session state atomically (unique tmp + rename).
  * @param {string} cwd
  * @param {object} state
  */
@@ -194,16 +198,7 @@ export function saveSessionState(cwd, state) {
   delete merged._integrity;
   merged.toolsUsed = Array.isArray(merged.toolsUsed) ? [...merged.toolsUsed] : [];
   writeVerifiedSessionState(cwd, merged);
-  try {
-    const st = statSync(target);
-    _sessionStateCache.set(target, {
-      mtimeMs: st.mtimeMs,
-      size: st.size,
-      value: { ...merged, toolsUsed: [...merged.toolsUsed] },
-    });
-  } catch {
-    _sessionStateCache.delete(target);
-  }
+  _sessionStateCache.delete(target);
 }
 
 /**
@@ -218,24 +213,13 @@ export function saveSessionState(cwd, state) {
  */
 export function syncActiveRole(cwd, { activeRole = null, activePack = null, runId = null } = {}, opts = {}) {
   if (!cwd) return false;
-  const current = readSessionState(cwd);
-  if (current.corrupt && !opts.recover) {
-    warnOnce(
-      cwd,
-      "session-state-unreadable",
-      `Refusing to overwrite corrupt session-state.json while syncing activeRole (${current.detail || current.reason}).`,
-    );
-    return false;
-  }
-  const base = current.state || defaultSessionState();
-  const next = {
+  _sessionStateCache.delete(resolve(cwd, SESSION_STATE_FILE));
+  return !!updateSessionState(cwd, base => ({
     ...base,
     activeRole: activeRole || null,
     activePack: activePack || null,
     runId: runId || null,
-  };
-  saveSessionState(cwd, next);
-  return true;
+  }), opts.recover);
 }
 
 // ── Hook logic ────────────────────────────────────────────────────────────────
@@ -249,30 +233,8 @@ export function syncActiveRole(cwd, { activeRole = null, activePack = null, runI
  */
 export function onSessionStart(input) {
   const cwd = input.cwd || process.cwd();
-  const existing = readSessionState(cwd);
-  const prevState = existing.corrupt ? defaultSessionState() : existing.state;
-  const envRole = typeof process.env.ROLEOS_ACTIVE_ROLE === "string" && process.env.ROLEOS_ACTIVE_ROLE.trim()
-    ? process.env.ROLEOS_ACTIVE_ROLE.trim()
-    : null;
-  const envPack = typeof process.env.ROLEOS_ACTIVE_PACK === "string" && process.env.ROLEOS_ACTIVE_PACK.trim()
-    ? process.env.ROLEOS_ACTIVE_PACK.trim()
-    : null;
-
-  const state = {
-    ...defaultSessionState(),
-    sessionId: input.session_id || `session-${Date.now()}`,
-    startedAt: new Date().toISOString(),
-    routeCardPresent: false,
-    activeRole: envRole || prevState.activeRole || null,
-    activePack: envPack || prevState.activePack || null,
-    runId: prevState.runId || null,
-    toolsUsed: [],
-    promptCount: 0,
-    substantivePrompts: 0,
-    outcomeRecorded: false,
-  };
-
-  saveSessionState(cwd, state);
+  _sessionStateCache.delete(resolve(cwd, SESSION_STATE_FILE));
+  if (!startSession(cwd, input.session_id)) return {};
 
   const hasRoleOs = existsSync(join(cwd, ".claude", "agents"));
   if (hasRoleOs) {
@@ -294,31 +256,17 @@ export function onSessionStart(input) {
  */
 export function onPromptSubmit(input) {
   const cwd = input.cwd || process.cwd();
-  const loaded = readSessionState(cwd);
   const prompt = input.prompt || "";
-
-  if (loaded.corrupt) {
-    warnOnce(
-      cwd,
-      "session-state-unreadable",
-      `session-state.json failed integrity/parse check (${loaded.detail || loaded.reason}) — leaving file untouched for inspection.`,
-    );
-    return {};
-  }
-
-  const state = loaded.state;
-  state.promptCount++;
-
   const isSubstantial = prompt.length > 50 && /\b(implement|add|fix|build|create|refactor|review|ship|deploy|test|write|update|change|remove|migrate)\b/i.test(prompt);
 
-  if (isSubstantial) {
-    state.substantivePrompts++;
-  }
-
+  let state;
   try {
-    saveSessionState(cwd, state);
+    _sessionStateCache.delete(resolve(cwd, SESSION_STATE_FILE));
+    state = recordPrompt(cwd, isSubstantial);
+    if (!state) return {};
   } catch (err) {
-    warnOnce(cwd, "session-state-write-error", `Could not save session-state.json (${err && err.message ? err.message : String(err)}).`);
+    warnOnce(cwd, "session-state-write-error", "Could not update session-state.json: " + err.message);
+    return {};
   }
 
   if (isSubstantial && state.substantivePrompts >= 2 && !state.routeCardPresent) {
@@ -454,9 +402,9 @@ export function onPreToolUse(input, opts = {}) {
 
   // Record tool usage for permitted calls (never crashes the hook on transient I/O errors).
   if (toolName && !state.toolsUsed.includes(toolName)) {
-    state.toolsUsed.push(toolName);
     try {
-      saveSessionState(cwd, state);
+      _sessionStateCache.delete(resolve(cwd, SESSION_STATE_FILE));
+      recordTool(cwd, state.sessionId, toolName);
     } catch (err) {
       warnOnce(cwd, "session-state-write-error", `Could not update session-state.json (${err && err.message ? err.message : String(err)}).`);
     }
@@ -603,11 +551,9 @@ function generateSessionStartScript() {
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import {
-  defaultSessionState,
+  startSession,
   readHookStdin,
-  readVerifiedSessionState,
   warnOnce,
-  writeVerifiedSessionState,
 } from "./hook-utils.mjs";
 
 const parsed = readHookStdin();
@@ -618,31 +564,8 @@ if (!parsed.ok) {
   warnOnce(cwd, "hook-stdin-unreadable", "SessionStart stdin was unreadable (" + parsed.error + ") — continuing with empty input.");
 }
 
-const existing = readVerifiedSessionState(cwd);
-const prevState = existing.corrupt ? defaultSessionState() : (existing.state || defaultSessionState());
-const envRole = typeof process.env.ROLEOS_ACTIVE_ROLE === "string" && process.env.ROLEOS_ACTIVE_ROLE.trim()
-  ? process.env.ROLEOS_ACTIVE_ROLE.trim()
-  : null;
-const envPack = typeof process.env.ROLEOS_ACTIVE_PACK === "string" && process.env.ROLEOS_ACTIVE_PACK.trim()
-  ? process.env.ROLEOS_ACTIVE_PACK.trim()
-  : null;
-
-const state = {
-  ...defaultSessionState(),
-  sessionId: input.session_id || \`session-\${Date.now()}\`,
-  startedAt: new Date().toISOString(),
-  routeCardPresent: false,
-  activeRole: envRole || prevState.activeRole || null,
-  activePack: envPack || prevState.activePack || null,
-  runId: prevState.runId || null,
-  toolsUsed: [],
-  promptCount: 0,
-  substantivePrompts: 0,
-  outcomeRecorded: false,
-};
-
 try {
-  writeVerifiedSessionState(cwd, state);
+  if (!startSession(cwd, input.session_id)) process.exit(0);
 } catch (err) {
   warnOnce(cwd, "session-state-write-error", "SessionStart could not write session-state.json (" + (err && err.message ? err.message : String(err)) + ").");
 }
@@ -665,9 +588,8 @@ function generatePromptSubmitScript() {
 // Role OS UserPromptSubmit hook — classify before improvising
 import {
   readHookStdin,
-  readVerifiedSessionState,
+  recordPrompt,
   warnOnce,
-  writeVerifiedSessionState,
 } from "./hook-utils.mjs";
 
 const parsed = readHookStdin();
@@ -678,28 +600,19 @@ if (!parsed.ok) {
   warnOnce(cwd, "hook-stdin-unreadable", "UserPromptSubmit stdin was unreadable (" + parsed.error + ") — continuing with empty input.");
 }
 
-const loaded = readVerifiedSessionState(cwd);
-if (loaded.corrupt) {
-  warnOnce(cwd, "session-state-unreadable", "session-state.json failed integrity/parse check (" + (loaded.detail || loaded.reason) + ") — leaving file untouched for inspection.");
-  process.exit(0);
-}
-
-const state = loaded.state;
 const prompt = input.prompt || "";
-state.promptCount = (state.promptCount || 0) + 1;
-
 const isSubstantial = prompt.length > 50 &&
   /\\b(implement|add|fix|build|create|refactor|review|ship|deploy|test|write|update|change|remove|migrate)\\b/i.test(prompt);
 
-if (isSubstantial) state.substantivePrompts = (state.substantivePrompts || 0) + 1;
-
+let state;
 try {
-  writeVerifiedSessionState(cwd, state);
+  state = recordPrompt(cwd, isSubstantial);
+  if (!state) process.exit(0);
 } catch (err) {
   warnOnce(cwd, "session-state-write-error", "UserPromptSubmit could not save session-state.json (" + (err && err.message ? err.message : String(err)) + ").");
 }
 
-if (isSubstantial && (state.substantivePrompts || 0) >= 2 && !state.routeCardPresent) {
+if (state && isSubstantial && (state.substantivePrompts || 0) >= 2 && !state.routeCardPresent) {
   console.log(JSON.stringify({
     hookSpecificOutput: {
       hookEventName: "UserPromptSubmit",
@@ -729,7 +642,7 @@ import {
   readHookStdin,
   readVerifiedSessionState,
   warnOnce,
-  writeVerifiedSessionState,
+  recordTool,
 } from "./hook-utils.mjs";
 
 const ROLE_TOOL_PROFILES = ${profilesJson};
@@ -795,9 +708,8 @@ try {
 
   if (!Array.isArray(state.toolsUsed)) state.toolsUsed = [];
   if (toolName && !state.toolsUsed.includes(toolName)) {
-    state.toolsUsed.push(toolName);
     try {
-      writeVerifiedSessionState(cwd, state);
+      recordTool(cwd, state.sessionId, toolName);
     } catch (err) {
       warnOnce(cwd, "session-state-write-error", "PreToolUse could not save session-state.json (" + (err && err.message ? err.message : String(err)) + ").");
     }
