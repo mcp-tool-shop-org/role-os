@@ -619,3 +619,63 @@ describe("dispatchSpecialist — corrupt state fallback (458bb073)", () => {
     } finally { cleanup(); }
   });
 });
+
+// ── Caching & async persistence without sacrificing invalidation or fail-closed safety (545236fb)
+
+describe("dispatchSpecialist — cached reads and async state/field persistence (545236fb)", () => {
+  it("reuses stat-cached registry & state across repeated dispatches and immediately reflects external edits", async () => {
+    const { paths, cleanup } = tmpDir();
+    try {
+      writeRegistry(paths.registry);
+      for (let i = 0; i < 6; i++) {
+        const { result, receipt } = await dispatchSpecialist({
+          role: "Verifier",
+          input: { claim: `c-${i}` },
+          claudeFn: async () => "claude-unused",
+          traceId: `t-cache-${i}`,
+          nowIso: NOW,
+          paths,
+          classifier: PASS,
+          httpFn: specialistOk(`verdict-${i}`),
+        });
+        assert.equal(result, `verdict-${i}`);
+        assert.equal(receipt.source, "specialist");
+      }
+
+      const st = loadState(paths.state);
+      assert.equal(st.dispatches.length, 6);
+      assert.equal(st.roles.Verifier.probe_counter, 6);
+
+      // Registry update via saveRegistry invalidates the cache immediately
+      writeRegistry(paths.registry, { entryOver: { active_version: null } });
+      const afterDeactivate = await dispatchSpecialist({
+        role: "Verifier",
+        input: { claim: "after-deactivate" },
+        claudeFn: async () => "claude-after-deactivate",
+        traceId: "t-cache-deact",
+        nowIso: NOW,
+        paths,
+        classifier: PASS,
+        httpFn: specialistOk("should-not-run"),
+      });
+      assert.equal(afterDeactivate.result, "claude-after-deactivate");
+      assert.equal(afterDeactivate.receipt.source, "claude");
+
+      // External state corruption still busts the cache and fails closed
+      writeRegistry(paths.registry);
+      writeFileSync(paths.state, "{corrupt-after-cache", "utf8");
+      const afterCorrupt = await dispatchSpecialist({
+        role: "Verifier",
+        input: { claim: "after-corrupt" },
+        claudeFn: async () => "claude-safe",
+        traceId: "t-cache-corrupt",
+        nowIso: NOW,
+        paths,
+        classifier: PASS,
+        httpFn: specialistOk("should-not-run"),
+      });
+      assert.equal(afterCorrupt.result, "claude-safe");
+      assert.equal(afterCorrupt.receipt.decision.reason, "state_unreadable");
+    } finally { cleanup(); }
+  });
+});

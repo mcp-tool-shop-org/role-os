@@ -21,7 +21,7 @@
 
 import {
   createPersistentRun, startNext, completeCurrentStepAsync, failCurrentStep,
-  resumeRun, reroute, escalate, retry, blockStep, reopenStep, abandonRun,
+  resumeRun, reroute, refreshStepKnowledge, escalate, retry, blockStep, reopenStep, abandonRun,
   getPosition, explainRun, formatNext, generateReport, formatReport,
   loadRun, listRuns, findActiveRun, measureFriction, saveRun,
 } from "./run.mjs";
@@ -320,6 +320,7 @@ export async function rerouteCommand(args) {
   const reason = args.slice(2).join(" ");
 
   reroute(run, stepIndex, newRole, reason, cwd);
+  await refreshStepKnowledge(run, stepIndex, cwd);
   console.log(`Rerouted step ${stepIndex} to ${newRole}.`);
 }
 

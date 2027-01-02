@@ -11,12 +11,35 @@
  * misedited file cannot route to L0.
  */
 
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
+import { resolve } from "node:path";
 import { validateRecipePointer } from "./recipe-card.mjs";
 import { validateBackendUrl } from "./url-policy.mjs";
 import { atomicWriteFile } from "../fs-utils.mjs";
 
 export const REGISTRY_SCHEMA = "roleos-specialist-registry/v1";
+
+const REGISTRY_CACHE_MAX = 64;
+/**
+ * Stat-keyed registry cache so repeated dispatches skip redundant JSON.parse + R1-R7
+ * validation when `.role-os/specialists.json` has not changed on disk (545236fb).
+ * @type {Map<string, { mtimeNs: bigint, ctimeNs: bigint, size: bigint, ino: bigint, value: { registry: Registry, byRole: Map<string, SpecialistEntry>, errors: string[] } }>}
+ */
+const _registryCache = new Map();
+
+function registryCacheKey(absPath, options) {
+  const hosts = Array.isArray(options?.allowedHosts)
+    ? [...options.allowedHosts].sort().join(",")
+    : "";
+  return `${absPath}\0${hosts}`;
+}
+
+function invalidateRegistryCache(absPath) {
+  const prefix = `${absPath}\0`;
+  for (const key of _registryCache.keys()) {
+    if (key.startsWith(prefix)) _registryCache.delete(key);
+  }
+}
 
 /**
  * Claude-family tokens — matched ANYWHERE in the id. Prefix-only checks miss Bedrock
@@ -82,24 +105,59 @@ export function isClaudeFamily(baseModel) {
  *   (a partial registry is not a registry).
  */
 export function loadRegistry(path, options = {}) {
-  if (!existsSync(path)) {
-    return { registry: emptyRegistry(), byRole: new Map(), errors: [] };
+  const absPath = resolve(path);
+  const cacheKey = registryCacheKey(absPath, options);
+  let st;
+  try {
+    st = statSync(absPath, { bigint: true });
+  } catch (err) {
+    if (err && typeof err === "object" && "code" in err && err.code === "ENOENT") {
+      _registryCache.delete(cacheKey);
+      return { registry: emptyRegistry(), byRole: new Map(), errors: [] };
+    }
+    throw err;
   }
+
+  const cached = _registryCache.get(cacheKey);
+  if (
+    cached &&
+    cached.mtimeNs === st.mtimeNs &&
+    cached.ctimeNs === st.ctimeNs &&
+    cached.size === st.size &&
+    cached.ino === st.ino
+  ) {
+    return cached.value;
+  }
+
   let raw;
   try {
-    raw = JSON.parse(readFileSync(path, "utf8"));
+    raw = JSON.parse(readFileSync(absPath, "utf8"));
   } catch (err) {
+    _registryCache.delete(cacheKey);
+    const msg = err instanceof Error ? err.message : String(err);
     return {
       registry: emptyRegistry(),
       byRole: new Map(),
-      errors: [`registry parse error: ${err.message}`],
+      errors: [`registry parse error: ${msg}`],
     };
   }
   const { ok, errors } = validateRegistry(raw, options);
-  if (!ok) return { registry: emptyRegistry(), byRole: new Map(), errors };
+  if (!ok) {
+    _registryCache.delete(cacheKey);
+    return { registry: emptyRegistry(), byRole: new Map(), errors };
+  }
   const byRole = new Map();
   for (const e of raw.specialists) byRole.set(e.role, e);
-  return { registry: raw, byRole, errors: [] };
+  const value = { registry: raw, byRole, errors: [] };
+  if (_registryCache.size >= REGISTRY_CACHE_MAX) _registryCache.clear();
+  _registryCache.set(cacheKey, {
+    mtimeNs: st.mtimeNs,
+    ctimeNs: st.ctimeNs,
+    size: st.size,
+    ino: st.ino,
+    value,
+  });
+  return value;
 }
 
 /** Persist a registry to disk. Creates the parent directory if needed. Atomic write (tmp+rename). */
@@ -113,6 +171,7 @@ export function saveRegistry(path, raw, options = {}) {
   }
   const payload = JSON.stringify(raw, null, 2) + "\n";
   atomicWriteFile(path, payload);
+  invalidateRegistryCache(resolve(path));
 }
 
 export function emptyRegistry() {
