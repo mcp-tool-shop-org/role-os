@@ -73,65 +73,82 @@
   ],
   "changes": {
     "fileCounts": {
-      "added": 4,
+      "added": 27,
       "assigned": 0,
-      "changed": 15,
+      "changed": 37,
       "moved": 0,
-      "parts": 4,
+      "parts": 7,
       "removed": 0,
       "unassigned": 0
     },
     "items": [
       {
         "kind": "door",
-        "sentence": "CI now also runs test/hook-boundaries.test.mjs, test/knowledge-wiring-fallback.test.mjs, test/run-intervention-sync.test.mjs and 1 more.",
+        "sentence": "CI now also runs test/role-contract-parity.test.mjs.",
         "subjects": [
           ".github/workflows/ci.yml",
-          "test/hook-boundaries.test.mjs",
-          "test/knowledge-wiring-fallback.test.mjs",
-          "test/run-intervention-sync.test.mjs",
-          "test/session-writers.test.mjs"
+          "test/role-contract-parity.test.mjs"
         ]
       },
       {
         "kind": "door",
-        "sentence": "Release now also runs test/hook-boundaries.test.mjs, test/knowledge-wiring-fallback.test.mjs, test/run-intervention-sync.test.mjs and 1 more.",
+        "sentence": "Release now also runs test/role-contract-parity.test.mjs.",
         "subjects": [
           ".github/workflows/release.yml",
-          "test/hook-boundaries.test.mjs",
-          "test/knowledge-wiring-fallback.test.mjs",
-          "test/run-intervention-sync.test.mjs",
-          "test/session-writers.test.mjs"
+          "test/role-contract-parity.test.mjs"
         ]
       },
       {
         "kind": "landing",
-        "sentence": ".claude/hooks/session-state.json.lock is now written by src/hook-utils.mjs.",
+        "sentence": "src/role-dossiers.json is now also read by test/role-contract-parity.test.mjs.",
         "subjects": [
-          ".claude/hooks/session-state.json.lock",
-          "src/hook-utils.mjs"
+          "src/role-dossiers.json",
+          "test/role-contract-parity.test.mjs"
+        ]
+      },
+      {
+        "kind": "landing",
+        "sentence": "starter-pack/agents/ is now read by test/role-contract-parity.test.mjs.",
+        "subjects": [
+          "starter-pack/agents/",
+          "test/role-contract-parity.test.mjs"
+        ]
+      },
+      {
+        "kind": "landing",
+        "sentence": "starter-pack/policy/tool-permissions.md is now read by test/role-contract-parity.test.mjs.",
+        "subjects": [
+          "starter-pack/policy/tool-permissions.md",
+          "test/role-contract-parity.test.mjs"
+        ]
+      },
+      {
+        "kind": "sequence",
+        "sentence": "In src/audit-cmd.mjs, `auditCommand` gained a step, `charCodeAt`, after `getPosition`.",
+        "subjects": [
+          "src/audit-cmd.mjs"
         ]
       },
       {
         "kind": "counts",
-        "sentence": "4 files added and 15 changed content, across 4 parts.",
+        "sentence": "27 files added and 37 changed content, across 7 parts.",
         "subjects": []
       }
     ],
     "since": {
-      "commit": "1216949cbe6bfcad3888b6b8ccb969ff45689192",
-      "generatedAt": "2026-12-30T00:43:04.744Z"
+      "commit": "7edc4c86f68896d1a255b4434187e2a45c6afc30",
+      "generatedAt": "2027-01-02T00:21:22.706Z"
     },
     "unchanged": false
   },
   "changesTogether": [],
   "changesTogetherNote": [
-    "Window: 180 days; a pair counts from 3 shared commits, since 0 source files reach 10 revisions; the floor rises to 10 when 25 do."
+    "Window: 180 days; a pair counts from 3 shared commits, since the window holds fewer than 30 qualifying commits."
   ],
   "changesTogetherWithTests": 0,
-  "commit": "7edc4c86f68896d1a255b4434187e2a45c6afc30",
-  "defaultBranch": "main",
-  "derived": "15 parts, mostly JavaScript (186 files), Python (30), TypeScript (3), Astro (2), CSS (2) and HTML (2). Work enters through 5 doors; the busiest is CI, which reaches 5 parts. It publishes to npm. It deploys a site to GitHub Pages. People run roleos.",
+  "commit": "c5f66e16562f6739958424fe18b4e703f97777ea",
+  "defaultBranch": "stitch/wave-y-role-os",
+  "derived": "15 parts, mostly JavaScript (187 files), Python (30), TypeScript (3), Astro (2), CSS (2) and HTML (2). Work enters through 5 doors; the busiest is CI, which reaches 5 parts. It publishes to npm. It deploys a site to GitHub Pages. People run roleos.",
   "doors": [
     {
       "checks": [
@@ -165,7 +182,7 @@
         {
           "boundary": "test",
           "depth": 0,
-          "files": 86
+          "files": 87
         },
         {
           "boundary": "tools",
@@ -234,6 +251,7 @@
         "test/regression-swarm-audit-cmd.test.mjs",
         "test/replan.test.mjs",
         "test/review-ui-a11y.test.mjs",
+        "test/role-contract-parity.test.mjs",
         "test/route.test.mjs",
         "test/run-cmd.test.mjs",
         "test/run-intervention-sync.test.mjs",
@@ -268,8 +286,8 @@
         "test/verify-claims.test.mjs",
         "test/version.test.mjs"
       ],
-      "runsCount": 93,
-      "runsMore": 91,
+      "runsCount": 94,
+      "runsMore": 92,
       "sends": [
         "uploads coverage to Codecov"
       ],
@@ -308,7 +326,7 @@
         {
           "boundary": "test",
           "depth": 0,
-          "files": 86
+          "files": 87
         }
       ],
       "runs": [
@@ -366,6 +384,7 @@
         "test/regression-swarm-audit-cmd.test.mjs",
         "test/replan.test.mjs",
         "test/review-ui-a11y.test.mjs",
+        "test/role-contract-parity.test.mjs",
         "test/route.test.mjs",
         "test/run-cmd.test.mjs",
         "test/run-intervention-sync.test.mjs",
@@ -400,8 +419,8 @@
         "test/verify-claims.test.mjs",
         "test/version.test.mjs"
       ],
-      "runsCount": 87,
-      "runsMore": 84,
+      "runsCount": 88,
+      "runsMore": 85,
       "sends": [
         "publishes to npm on a release event"
       ],
@@ -581,17 +600,17 @@
       ]
     }
   ],
-  "generatedAt": "2027-01-02T00:21:22.706Z",
+  "generatedAt": "2027-01-02T08:39:34.798Z",
   "limits": [
     "4 imports could not be resolved: `src/knowledge/retrieve-for-dispatch.mjs` imports a path built at run time; `test/knowledge-integration.test.mjs` imports a path built at run time, 3 times.",
     "18 writes and 19 reads use paths built at run time and are not named here.",
     "6 writes go to places this repository does not track, so they are not listed as generated.",
-    "57 writes and 111 reads go to a path their caller passes, not to this repository.",
-    "21 writes and 73 reads go to the directory the command is run in, not to this repository.",
-    "18 writes and 29 reads go to the directory the command is run in or a path their caller passes, not to this repository.",
+    "58 writes and 114 reads go to a path their caller passes, not to this repository.",
+    "21 writes and 74 reads go to the directory the command is run in, not to this repository.",
+    "18 writes and 30 reads go to the directory the command is run in or a path their caller passes, not to this repository.",
     "8 writes and 1 read go to a temporary directory, not to this repository.",
-    "15 commands are built at run time and not followed, 7 of them in tests.",
-    "Statistics confidence is low: fewer than 25 source files reach 10 revisions in the window."
+    "25 commands are built at run time and not followed, 17 of them in tests.",
+    "Statistics confidence is low: fewer than 30 qualifying commits in the window, and fewer than 25 source files reach 10 revisions."
   ],
   "mainDoor": ".github/workflows/ci.yml",
   "partLabels": {
@@ -642,11 +661,11 @@
   ],
   "summary": null,
   "summaryFrom": null,
-  "testFiles": 91,
+  "testFiles": 92,
   "testedBy": {
     "bin": 16,
     "dossier": 0,
-    "src": 83,
+    "src": 84,
     "tools": 5
   },
   "testedCodeParts": 4,

@@ -1,29 +1,32 @@
 # role-os: how it works
 
-Mapped at 2027-01-02 from commit 7edc4c8 by Atlas 1.28.0.
+Mapped at 2027-01-02 from commit c5f66e1 by Atlas 1.28.0.
 
 ## What this is
 
-15 parts, mostly JavaScript (186 files), Python (30), TypeScript (3), Astro (2), CSS (2) and HTML (2). Work enters through 5 doors; the busiest is CI, which reaches 5 parts. It publishes to npm. It deploys a site to GitHub Pages. People run roleos.
+15 parts, mostly JavaScript (187 files), Python (30), TypeScript (3), Astro (2), CSS (2) and HTML (2). Work enters through 5 doors; the busiest is CI, which reaches 5 parts. It publishes to npm. It deploys a site to GitHub Pages. People run roleos.
 
-## What changed since 2026-12-30 (1216949)
+## What changed since 2027-01-02 (7edc4c8)
 
-- CI now also runs test/hook-boundaries.test.mjs, test/knowledge-wiring-fallback.test.mjs, test/run-intervention-sync.test.mjs and 1 more.
-- Release now also runs test/hook-boundaries.test.mjs, test/knowledge-wiring-fallback.test.mjs, test/run-intervention-sync.test.mjs and 1 more.
-- .claude/hooks/session-state.json.lock is now written by src/hook-utils.mjs.
-- 4 files added and 15 changed content, across 4 parts.
+- CI now also runs test/role-contract-parity.test.mjs.
+- Release now also runs test/role-contract-parity.test.mjs.
+- src/role-dossiers.json is now also read by test/role-contract-parity.test.mjs.
+- starter-pack/agents/ is now read by test/role-contract-parity.test.mjs.
+- starter-pack/policy/tool-permissions.md is now read by test/role-contract-parity.test.mjs.
+- In src/audit-cmd.mjs, `auditCommand` gained a step, `charCodeAt`, after `getPosition`.
+- 27 files added and 37 changed content, across 7 parts.
 
 ## What comes in
 
-1. **CI.** On a pull request; on a push to main touching 14 paths; or by hand. Runs bin/roleos.mjs, tools/conformance-dataset/test_certify_ship_stamp.py, tools/conformance-dataset/test_empty_write_gate.py and 91 more; checks bin/, src/ and test/.
-2. **Release.** When a release is published; or by hand. Runs bin/roleos.mjs, test/artifacts-cmd.test.mjs, test/artifacts.test.mjs and 84 more; checks bin/, src/ and test/.
+1. **CI.** On a pull request; on a push to main touching 14 paths; or by hand. Runs bin/roleos.mjs, tools/conformance-dataset/test_certify_ship_stamp.py, tools/conformance-dataset/test_empty_write_gate.py and 92 more; checks bin/, src/ and test/.
+2. **Release.** When a release is published; or by hand. Runs bin/roleos.mjs, test/artifacts-cmd.test.mjs, test/artifacts.test.mjs and 85 more; checks bin/, src/ and test/.
 3. **Deploy site to GitHub Pages.** On a push to main touching 2 paths; or by hand. Runs site/astro.config.mjs and site/src/.
 4. **OpenSSF Scorecard.** On a `branch_protection_rule` event; on a schedule (`47 17 * * 3`), Wednesday at 17:47 UTC; or by hand. Runs no file this map can see.
 5. **roleos** (a command people run). Runs bin/roleos.mjs.
 
 ## What happens through CI
 
-1. The workflow runs bin/roleos.mjs in bin, site/astro.config.mjs and site/src/ in the site, 86 files in test, and 4 files in tools; it checks bin/ in bin, src/ in src and test/ in test.
+1. The workflow runs bin/roleos.mjs in bin, site/astro.config.mjs and site/src/ in the site, 87 files in test, and 4 files in tools; it checks bin/ in bin, src/ in src and test/ in test.
 2. It writes to .claude/calibration, .claude/hooks/session-state.json and .claude/hooks/session-state.json.lock, which are not tracked.
 3. It uploads coverage to Codecov.
 
@@ -33,7 +36,7 @@ CI writes only to .claude/calibration, .claude/hooks/session-state.json and .cla
 
 ## The other doors
 
-**Release** runs bin/roleos.mjs, test/artifacts-cmd.test.mjs, test/artifacts.test.mjs and 84 more, checks bin/, src/ and test/, writes to .claude/calibration, .claude/hooks/session-state.json and .claude/hooks/session-state.json.lock, which are not tracked, and publishes to npm on a release event.
+**Release** runs bin/roleos.mjs, test/artifacts-cmd.test.mjs, test/artifacts.test.mjs and 85 more, checks bin/, src/ and test/, writes to .claude/calibration, .claude/hooks/session-state.json and .claude/hooks/session-state.json.lock, which are not tracked, and publishes to npm on a release event.
 
 **Deploy site to GitHub Pages** runs site/astro.config.mjs and site/src/, and deploys the site.
 
@@ -54,7 +57,7 @@ CI writes only to .claude/calibration, .claude/hooks/session-state.json and .cla
 
 No two source files changed together often enough to name.
 
-Window: 180 days; a pair counts from 3 shared commits, since 0 source files reach 10 revisions; the floor rises to 10 when 25 do.
+Window: 180 days; a pair counts from 3 shared commits, since the window holds fewer than 30 qualifying commits.
 
 ## What no test touches
 
@@ -100,11 +103,11 @@ Beside the path, src/swarm-cmd.mjs also calls src/swarm/domain-detect.mjs, src/a
 - 4 imports could not be resolved: `src/knowledge/retrieve-for-dispatch.mjs` imports a path built at run time; `test/knowledge-integration.test.mjs` imports a path built at run time, 3 times.
 - 18 writes and 19 reads use paths built at run time and are not named here.
 - 6 writes go to places this repository does not track, so they are not listed as generated.
-- 57 writes and 111 reads go to a path their caller passes, not to this repository.
-- 21 writes and 73 reads go to the directory the command is run in, not to this repository.
-- 18 writes and 29 reads go to the directory the command is run in or a path their caller passes, not to this repository.
+- 58 writes and 114 reads go to a path their caller passes, not to this repository.
+- 21 writes and 74 reads go to the directory the command is run in, not to this repository.
+- 18 writes and 30 reads go to the directory the command is run in or a path their caller passes, not to this repository.
 - 8 writes and 1 read go to a temporary directory, not to this repository.
-- 15 commands are built at run time and not followed, 7 of them in tests.
-- Statistics confidence is low: fewer than 25 source files reach 10 revisions in the window.
+- 25 commands are built at run time and not followed, 17 of them in tests.
+- Statistics confidence is low: fewer than 30 qualifying commits in the window, and fewer than 25 source files reach 10 revisions.
 
 Regenerate with `npx --yes @dogfood-lab/atlas map`.

@@ -70,6 +70,15 @@ describe("deriveVerdict", () => {
     assert.equal(deriveVerdict([{ severity: "high", status: "accepted_risk" }]), "pass");
     assert.equal(deriveVerdict([{ severity: "HIGH", status: "accepted_risk" }]), "pass");
   });
+
+  it("e227c779: normalizes finding status case-insensitively (FIXED, ACCEPTED_RISK)", () => {
+    assert.equal(deriveVerdict([{ severity: "CRITICAL", status: "FIXED" }]), "pass");
+    assert.equal(deriveVerdict([{ severity: "CRITICAL", status: "Fixed" }]), "pass");
+    assert.equal(deriveVerdict([{ severity: "HIGH", status: "ACCEPTED_RISK" }]), "pass");
+    assert.equal(deriveVerdict([{ severity: "CRITICAL", status: " Accepted_Risk " }]), "pass");
+    assert.equal(deriveVerdict([{ severity: "CRITICAL", status: "OPEN" }]), "fail");
+    assert.equal(deriveVerdict([{ severity: "HIGH", status: "OPEN" }]), "partial");
+  });
 });
 
 // ── buildScenarioResults ────────────────────────────────────────────────────
@@ -114,6 +123,26 @@ describe("buildScenarioResults", () => {
       { domain: "tests", stage: "health-a", findings: [{ severity: "HIGH" }], remediations: [] },
     ]);
     assert.equal(results[0].verdict, "partial");
+  });
+
+  it("e227c779: counts accepted_risk and uppercase FIXED/ACCEPTED_RISK as closed in open_findings", () => {
+    const results = buildScenarioResults([
+      {
+        domain: "backend",
+        stage: "health-a",
+        findings: [
+          { severity: "CRITICAL", status: "FIXED" },
+          { severity: "HIGH", status: "accepted_risk" },
+          { severity: "HIGH", status: "ACCEPTED_RISK" },
+          { severity: "MEDIUM", status: "open" },
+        ],
+        remediations: [{ id: "r1" }],
+      },
+    ]);
+    assert.equal(results[0].verdict, "pass");
+    assert.equal(results[0].evidence.total_findings, 4);
+    assert.equal(results[0].evidence.fixed, 1);
+    assert.equal(results[0].evidence.open_findings, 1);
   });
 });
 
@@ -191,5 +220,41 @@ describe("buildAuditPayload", () => {
     assert.equal(payload.metrics.critical, 1);
     assert.equal(payload.run.blocking_release, true);
     assert.equal(payload.run.overall_posture, "fail");
+  });
+
+  it("e227c779: fixed and accepted_risk CRITICAL/HIGH findings do not set blocking_release", () => {
+    const manifest = { repo: "test-repo", domains: [{ id: "backend" }] };
+    const payload = buildAuditPayload(manifest, [{
+      domain: "backend",
+      stage: "health-a",
+      findings: [
+        { severity: "CRITICAL", status: "FIXED" },
+        { severity: "HIGH", status: "accepted_risk" },
+        { severity: "HIGH", status: "ACCEPTED_RISK" },
+      ],
+      remediations: [],
+    }]);
+    assert.equal(payload.metrics.critical, 1);
+    assert.equal(payload.metrics.high, 2);
+    assert.equal(payload.metrics.fixed, 1);
+    assert.equal(payload.run.overall_status, "pass");
+    assert.equal(payload.run.overall_posture, "pass");
+    assert.equal(payload.run.blocking_release, false);
+  });
+
+  it("e227c779: open HIGH alongside fixed CRITICAL still blocks release", () => {
+    const manifest = { repo: "test-repo", domains: [{ id: "backend" }] };
+    const payload = buildAuditPayload(manifest, [{
+      domain: "backend",
+      stage: "health-a",
+      findings: [
+        { severity: "CRITICAL", status: "fixed" },
+        { severity: "HIGH", status: "open" },
+      ],
+      remediations: [],
+    }]);
+    assert.equal(payload.run.overall_status, "partial");
+    assert.equal(payload.run.overall_posture, "partial");
+    assert.equal(payload.run.blocking_release, true);
   });
 });

@@ -7,7 +7,7 @@
 
 export const TOOL_PROFILES = {
   // Core
-  "Orchestrator":         ["Read", "Glob", "Grep", "Bash", "Write", "Edit"],
+  "Orchestrator":         ["Read", "Glob", "Grep", "Bash", "Write", "Edit", "Agent"],
   "Product Strategist":   ["Read", "Glob", "Grep", "Write"],
   "Critic Reviewer":      ["Read", "Glob", "Grep", "Bash"],
 
@@ -85,7 +85,7 @@ export const TOOL_PROFILES = {
   "Audit Synthesizer":    ["Read", "Glob", "Grep", "Write"],
 
   // Dogfood Swarm
-  "Swarm Coordinator":    ["Read", "Glob", "Grep", "Bash", "Write"],
+  "Swarm Coordinator":    ["Read", "Glob", "Grep", "Bash", "Write", "Agent"],
   "Swarm Backend Agent":  ["Read", "Glob", "Grep", "Bash", "Write", "Edit"],
   "Swarm Bridge Agent":   ["Read", "Glob", "Grep", "Bash", "Write", "Edit"],
   "Swarm Tests Agent":    ["Read", "Glob", "Grep", "Bash", "Write", "Edit"],

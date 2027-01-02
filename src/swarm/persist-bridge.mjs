@@ -38,8 +38,13 @@ export function sevUpper(f) {
   return String((f && f.severity) || "").toUpperCase();
 }
 
-function isClosed(f) {
-  return f.status === "fixed" || f.status === "accepted_risk";
+function statusLower(f) {
+  return String((f && f.status) || "").trim().toLowerCase();
+}
+
+export function isClosed(f) {
+  const s = statusLower(f);
+  return s === "fixed" || s === "accepted_risk";
 }
 
 function countBySeverity(findings) {
@@ -97,8 +102,8 @@ export function buildScenarioResults(waveReports) {
       ],
       evidence: {
         total_findings: allFindings.length,
-        open_findings: allFindings.filter(f => f.status !== "fixed").length,
-        fixed: allFindings.filter(f => f.status === "fixed").length,
+        open_findings: allFindings.filter(f => !isClosed(f)).length,
+        fixed: allFindings.filter(f => statusLower(f) === "fixed").length,
         severities: countBySeverity(allFindings),
       },
     };
@@ -159,9 +164,11 @@ export function buildSubmission(manifest, waveReports, meta = {}) {
  */
 export function buildAuditPayload(manifest, waveReports, meta = {}) {
   const allFindings = waveReports.flatMap(r => r.findings || []);
-  const fixed = allFindings.filter(f => f.status === "fixed").length;
+  const fixed = allFindings.filter(f => statusLower(f) === "fixed").length;
+  const openFindings = allFindings.filter(f => !isClosed(f));
 
   const severities = countBySeverity(allFindings);
+  const openSeverities = countBySeverity(openFindings);
 
   const scenarios = buildScenarioResults(waveReports);
   const overall = computeOverallVerdict(scenarios);
@@ -171,9 +178,9 @@ export function buildAuditPayload(manifest, waveReports, meta = {}) {
       slug: `swarm-${manifest.repo || "unknown"}`,
       commit_sha: meta.commitSha || "unknown",
       scope_level: "full",
-      overall_status: fixed === allFindings.length ? "pass" : overall,
+      overall_status: openFindings.length === 0 ? "pass" : overall,
       overall_posture: overall,
-      blocking_release: severities.critical > 0 || severities.high > 0,
+      blocking_release: openSeverities.critical > 0 || openSeverities.high > 0,
     },
     findings: allFindings,
     metrics: {

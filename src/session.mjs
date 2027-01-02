@@ -256,7 +256,7 @@ export function doctor(cwd) {
 
   // Check 7: Hook scripts exist
   const hooksDir = join(cwd, ".claude", "hooks");
-  const hookFiles = ["session-start.mjs", "prompt-submit.mjs", "pre-tool-use.mjs", "subagent-start.mjs", "stop.mjs"];
+  const hookFiles = ["session-start.mjs", "prompt-submit.mjs", "pre-tool-use.mjs", "subagent-start.mjs", "subagent-stop.mjs", "stop.mjs"];
   const existingHooks = hookFiles.filter(f => existsSync(join(hooksDir, f)));
   if (existingHooks.length === hookFiles.length) {
     checks.push({ name: "hook scripts", status: "pass", detail: `all ${hookFiles.length} hooks present` });

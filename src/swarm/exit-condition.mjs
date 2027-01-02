@@ -9,12 +9,7 @@
  */
 
 import { resolveArtifactContent } from "../artifacts.mjs";
-import { deriveVerdict, sevUpper } from "./persist-bridge.mjs";
-
-function isClosed(f) {
-  const s = String((f && f.status) || "").toLowerCase();
-  return s === "fixed" || s === "accepted_risk";
-}
+import { deriveVerdict, isClosed, sevUpper } from "./persist-bridge.mjs";
 
 function isFindingLike(f) {
   return f && typeof f === "object" && (f.severity || f.id || f.finding_id);

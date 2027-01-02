@@ -13,6 +13,7 @@ import {
   onPromptSubmit,
   onPreToolUse,
   onSubagentStart,
+  onSubagentStop,
   onStop,
   scaffoldHooks,
   loadToolContracts,
@@ -37,12 +38,13 @@ function setup() {
 // ── Config generation ─────────────────────────────────────────────────────────
 
 describe("generateHooksConfig", () => {
-  it("generates config with all 5 lifecycle hooks", () => {
+  it("generates config with all 6 lifecycle hooks including SubagentStop", () => {
     const config = generateHooksConfig();
     assert.ok(config.hooks.SessionStart);
     assert.ok(config.hooks.UserPromptSubmit);
     assert.ok(config.hooks.PreToolUse);
     assert.ok(config.hooks.SubagentStart);
+    assert.ok(config.hooks.SubagentStop);
     assert.ok(config.hooks.Stop);
   });
 
@@ -415,6 +417,7 @@ describe("scaffolded hook scripts use the correct per-event wire protocol", () =
     "prompt-submit.mjs": "UserPromptSubmit",
     "pre-tool-use.mjs": "PreToolUse",
     "subagent-start.mjs": "SubagentStart",
+    "subagent-stop.mjs": "SubagentStop",
     "stop.mjs": "Stop",
   };
 
@@ -454,6 +457,93 @@ describe("onSubagentStart", () => {
     saveSessionState(TEST_DIR, { activeRole: null });
     const result = onSubagentStart({ cwd: TEST_DIR });
     assert.equal(result.addContext, undefined);
+  });
+
+  it("61efe974: allows Agent delegation for Orchestrator and Swarm Coordinator, denies for non-delegating roles", () => {
+    setup();
+    for (const role of ["Orchestrator", "Swarm Coordinator"]) {
+      saveSessionState(TEST_DIR, { toolsUsed: [], activeRole: role, activePack: null });
+      assert.equal(onPreToolUse({ cwd: TEST_DIR, tool_name: "Agent" }).deny, undefined, `${role} must allow Agent`);
+    }
+    for (const role of ["Backend Engineer", "Critic Reviewer", "Security Reviewer", "Brand Guardian"]) {
+      saveSessionState(TEST_DIR, { toolsUsed: [], activeRole: role, activePack: null });
+      assert.ok(onPreToolUse({ cwd: TEST_DIR, tool_name: "Agent" }).deny, `${role} must deny Agent`);
+    }
+  });
+
+  it("61efe974: resolves agent_type to Role OS envelope and restores parent role on SubagentStop", () => {
+    setup();
+    saveSessionState(TEST_DIR, { activeRole: "Orchestrator", activePack: "feature" });
+
+    // Delegate to security-reviewer (slug form)
+    const started = onSubagentStart({
+      cwd: TEST_DIR,
+      agent_id: "sub-sec-1",
+      agent_type: "role-os:security-reviewer",
+    });
+    assert.ok(started.addContext && started.addContext.includes("Security Reviewer"));
+    assert.equal(getSessionState(TEST_DIR).activeRole, "Security Reviewer");
+
+    // During subagent, Security Reviewer envelope applies (Bash allowed, Write denied)
+    assert.equal(onPreToolUse({ cwd: TEST_DIR, tool_name: "Bash" }).deny, undefined);
+    assert.ok(onPreToolUse({ cwd: TEST_DIR, tool_name: "Write" }).deny);
+
+    // SubagentStop restores Orchestrator parent envelope
+    const stopped = onSubagentStop({ cwd: TEST_DIR, agent_id: "sub-sec-1" });
+    assert.ok(stopped.addContext && stopped.addContext.includes("Orchestrator"));
+    assert.equal(getSessionState(TEST_DIR).activeRole, "Orchestrator");
+    assert.equal(onPreToolUse({ cwd: TEST_DIR, tool_name: "Write" }).deny, undefined);
+    assert.equal(onPreToolUse({ cwd: TEST_DIR, tool_name: "Agent" }).deny, undefined);
+  });
+
+  it("61efe974: fails closed to read-only when parent has no active role and subagent has unknown type or bare agent_id", () => {
+    setup();
+    saveSessionState(TEST_DIR, { activeRole: null, activePack: null });
+
+    const started = onSubagentStart({ cwd: TEST_DIR, agent_id: "sub-exp-1", agent_type: "Explore" });
+    assert.ok(started.addContext && started.addContext.includes("Explore"));
+    assert.equal(getSessionState(TEST_DIR).activeRole, "Explore");
+    assert.ok(onPreToolUse({ cwd: TEST_DIR, tool_name: "Bash" }).deny, "unknown subagent type must fail closed");
+    assert.equal(onPreToolUse({ cwd: TEST_DIR, tool_name: "Read" }).deny, undefined);
+
+    const stopped = onSubagentStop({ cwd: TEST_DIR, agent_id: "sub-exp-1" });
+    assert.ok(stopped.addContext && stopped.addContext.includes("none"));
+    assert.equal(getSessionState(TEST_DIR).activeRole, null);
+
+    // Bare agent_id without agent_type also fails closed rather than failing open
+    const bare = onSubagentStart({ cwd: TEST_DIR, agent_id: "sub-bare-1" });
+    assert.ok(bare.addContext && bare.addContext.includes("unassigned-subagent"));
+    assert.ok(onPreToolUse({ cwd: TEST_DIR, tool_name: "Write" }).deny);
+    onSubagentStop({ cwd: TEST_DIR, agent_id: "sub-bare-1" });
+    assert.equal(getSessionState(TEST_DIR).activeRole, null);
+  });
+
+  it("61efe974: handles nested and out-of-order SubagentStop cleanly and ignores empty stack", () => {
+    setup();
+    saveSessionState(TEST_DIR, { activeRole: "Orchestrator", activePack: "swarm" });
+    assert.deepEqual(onSubagentStop({ cwd: TEST_DIR, agent_id: "missing" }), {});
+
+    onSubagentStart({ cwd: TEST_DIR, agent_id: "a1", agent_type: "Backend Engineer" });
+    onSubagentStart({ cwd: TEST_DIR, agent_id: "a2", agent_type: "critic-reviewer" });
+    assert.equal(getSessionState(TEST_DIR).activeRole, "Critic Reviewer");
+
+    // Out-of-order stop of inner-lower frame a1 keeps a2 active and stitches a2's parent to Orchestrator
+    onSubagentStop({ cwd: TEST_DIR, agent_id: "a1" });
+    assert.equal(getSessionState(TEST_DIR).activeRole, "Critic Reviewer");
+
+    // Stopping a2 now restores Orchestrator
+    onSubagentStop({ cwd: TEST_DIR, agent_id: "a2" });
+    assert.equal(getSessionState(TEST_DIR).activeRole, "Orchestrator");
+    assert.deepEqual(getSessionState(TEST_DIR).roleStack, []);
+  });
+
+  it("61efe974: refuses to overwrite corrupt session-state.json on SubagentStart/SubagentStop", () => {
+    setup();
+    const statePath = join(TEST_DIR, ".claude", "hooks", "session-state.json");
+    writeFileSync(statePath, "{corrupt json", "utf-8");
+    assert.deepEqual(onSubagentStart({ cwd: TEST_DIR, agent_id: "sub-1", agent_type: "Security Reviewer" }), {});
+    assert.deepEqual(onSubagentStop({ cwd: TEST_DIR, agent_id: "sub-1" }), {});
+    assert.equal(readFileSync(statePath, "utf-8"), "{corrupt json");
   });
 });
 
@@ -500,10 +590,10 @@ describe("scaffoldHooks", () => {
   before(setup);
   afterEach(cleanup);
 
-  it("creates all 5 hook scripts plus co-scaffolded shared helpers", () => {
+  it("creates all 6 hook scripts plus co-scaffolded shared helpers", () => {
     setup();
     const result = scaffoldHooks(TEST_DIR);
-    assert.equal(result.created.length, 8);
+    assert.equal(result.created.length, 9);
     assert.ok(existsSync(join(TEST_DIR, ".claude", "hooks", "hook-utils.mjs")));
     assert.ok(existsSync(join(TEST_DIR, ".claude", "hooks", "capability-gate.mjs")));
     assert.ok(existsSync(join(TEST_DIR, ".claude", "hooks", "conformance-floor.mjs")));
@@ -511,6 +601,7 @@ describe("scaffoldHooks", () => {
     assert.ok(existsSync(join(TEST_DIR, ".claude", "hooks", "prompt-submit.mjs")));
     assert.ok(existsSync(join(TEST_DIR, ".claude", "hooks", "pre-tool-use.mjs")));
     assert.ok(existsSync(join(TEST_DIR, ".claude", "hooks", "subagent-start.mjs")));
+    assert.ok(existsSync(join(TEST_DIR, ".claude", "hooks", "subagent-stop.mjs")));
     assert.ok(existsSync(join(TEST_DIR, ".claude", "hooks", "stop.mjs")));
   });
 
@@ -519,10 +610,10 @@ describe("scaffoldHooks", () => {
     scaffoldHooks(TEST_DIR);
     const result = scaffoldHooks(TEST_DIR);
     assert.equal(result.created.length, 0);
-    assert.equal(result.skipped.length, 8);
+    assert.equal(result.skipped.length, 9);
 
     const forced = scaffoldHooks(TEST_DIR, { force: true });
-    assert.equal(forced.created.length, 8);
+    assert.equal(forced.created.length, 9);
     assert.equal(forced.skipped.length, 0);
   });
 
