@@ -86,6 +86,19 @@ describe("run intervention active-role synchronization (7b8b74d7)", () => {
     const state = getSessionState(cwd);
     assert.equal(state.activeRole, null);
     assert.equal(state.runId, run.id);
+
+    // Blocking a pending step on a free-routing run (packKey/missionKey both null) does not clobber activeRole
+    const freeCwd = makeTempDir("block-pending-free");
+    const freeRun = await createPersistentRun("Investigate edge case", freeCwd);
+    reroute(freeRun, 0, "Backend Engineer", "Assign engineer", freeCwd);
+    startNext(freeRun, freeCwd);
+    reroute(freeRun, 0, "Test Engineer", "Switch active on free run", freeCwd);
+    assert.equal(getSessionState(freeCwd).activeRole, "Test Engineer");
+    assert.equal(getSessionState(freeCwd).activePack, null);
+    blockStep(freeRun, 1, "Skip second step", freeCwd);
+    assert.equal(getSessionState(freeCwd).activeRole, "Test Engineer");
+    blockStep(freeRun, 0, "Block active on free run", freeCwd);
+    assert.equal(getSessionState(freeCwd).activeRole, null);
   });
 
   it("clears activeRole, activePack, and runId when abandoning an active run", async () => {
