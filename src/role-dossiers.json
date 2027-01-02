@@ -1322,6 +1322,69 @@
       "candor": "Output verbosity and whether it frames its reasoning contrastively"
     }
   },
+  "information-architect": {
+    "role": "Information Architect",
+    "specialization": "Hierarchy & Findability",
+    "function": "Information Architecture",
+    "crew": [
+      {
+        "pack": "product",
+        "label": "product",
+        "role_in_pack": ""
+      }
+    ],
+    "grade": {
+      "level": "L0",
+      "label": "Associate",
+      "path": [
+        "L0",
+        "L1",
+        "L2",
+        "L3",
+        "L4",
+        "L5"
+      ],
+      "basis": "assessed",
+      "band": null
+    },
+    "reps": {
+      "unit": "verified events",
+      "count": 0,
+      "events": [],
+      "note": "verified training/exam/field events only — never calendar units"
+    },
+    "aptitudes": {
+      "rigor": 4,
+      "pace": 2,
+      "range": 3,
+      "skepticism": 3,
+      "autonomy": 3,
+      "candor": 4
+    },
+    "ideal": {
+      "rigor": 4,
+      "pace": 2,
+      "range": 3,
+      "skepticism": 3,
+      "autonomy": 3,
+      "candor": 4
+    },
+    "operatingProfile": {
+      "active": "Architect",
+      "blurb": "Maps content inventories, navigation hierarchies, and naming systems so users find what they need in two clicks.",
+      "prompt_delta": "Organize surfaces around user mental models rather than internal implementation boundaries, and flag orphan pages or redundant paths explicitly."
+    },
+    "techniques": [],
+    "charter": "Design the structure of information — navigation, hierarchy, grouping, and findability — across docs, sites, and product surfaces.",
+    "maps_to": {
+      "rigor": "Depth of review and evidence demanded before this role accepts work",
+      "pace": "maxTurns / budget profile — fast throughput vs deliberate iteration",
+      "range": "Convergent execution of the brief vs divergent option-generation",
+      "skepticism": "Verifier strength — how hard this role challenges before crediting a claim",
+      "autonomy": "Escalation threshold — runs to completion vs stops to ask",
+      "candor": "Output verbosity and whether it frames its reasoning contrastively"
+    }
+  },
   "judge": {
     "role": "Judge",
     "specialization": "Verdict & Synthesis Review",

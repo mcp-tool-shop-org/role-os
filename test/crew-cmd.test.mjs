@@ -18,7 +18,7 @@ const run = (args, cwd = REPO) =>
 describe("roleos crew — roster", () => {
   it("lists dossier roles and registry specialists with basis-labelled grades", () => {
     const out = run(["crew"]);
-    assert.ok(out.includes("Crew report — 66 members (2 registry specialists)"));
+    assert.ok(out.includes("Crew report — 67 members (2 registry specialists)"));
     assert.ok(out.includes("Token Budget Analyst"));
     assert.ok(out.includes("L5 · certified"));
     assert.ok(out.includes("· assessed"));

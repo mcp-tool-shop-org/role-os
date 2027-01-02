@@ -240,7 +240,7 @@ describe("onPreToolUse", () => {
 
   it("denies disallowed tools BEFORE running advisory conformance checks", () => {
     setup();
-    saveSessionState(TEST_DIR, { toolsUsed: [], activeRole: "Component Auditor", activePack: null });
+    saveSessionState(TEST_DIR, { toolsUsed: [], activeRole: "Seam Auditor", activePack: null });
     const catalog = {
       Bash: {
         contract: "command required",

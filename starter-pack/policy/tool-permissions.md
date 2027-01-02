@@ -172,3 +172,107 @@ Must not add tests — recommend them; writing tests belongs to Test Engineer.
 May read all completed audit parcel outputs (component, seam, test) and the audit manifest.
 Must not audit code directly or generate new findings beyond cross-parcel synthesis.
 Must not modify code; the output is the verdict and the ranked action plan only.
+
+## Context Scout
+May read repository files, context, and upstream artifacts within scope.
+Must not modify code, write files, or execute shell commands.
+
+## User Value Scout
+May read repository files, context, and upstream artifacts within scope.
+Must not modify code, write files, or execute shell commands.
+
+## Creative Leap Scout
+May read repository files, context, and upstream artifacts within scope.
+Must not modify code, write files, or execute shell commands.
+
+## Normalizer
+May read repository files, context, and upstream artifacts within scope.
+Must not modify code, write files, or execute shell commands.
+
+## Synthesizer
+May read upstream findings and write structured synthesis or expansion documents.
+Must not modify application code or execute shell commands.
+
+## Product Expander
+May read upstream findings and write structured synthesis or expansion documents.
+Must not modify application code or execute shell commands.
+
+## Judge
+May read repository files, context, and upstream artifacts within scope.
+Must not modify code, write files, or execute shell commands.
+
+## Mechanics Scout
+May read repository files, context, and upstream artifacts within scope.
+Must not modify code, write files, or execute shell commands.
+
+## Market Scout
+May read repository files, context, and upstream artifacts within scope.
+Must not modify code, write files, or execute shell commands.
+
+## Contrarian Scout
+May read repository files, context, and upstream artifacts within scope.
+Must not modify code, write files, or execute shell commands.
+
+## Feasibility Scout
+May read repository files, context, and upstream artifacts within scope.
+Must not modify code, write files, or execute shell commands.
+
+## Quality Bar Scout
+May read repository files, context, and upstream artifacts within scope.
+Must not modify code, write files, or execute shell commands.
+
+## Scenario Expander
+May read upstream findings and write structured synthesis or expansion documents.
+Must not modify application code or execute shell commands.
+
+## Moat Expander
+May read upstream findings and write structured synthesis or expansion documents.
+Must not modify application code or execute shell commands.
+
+## Context Analyst
+May read repository files, context, and upstream artifacts within scope.
+Must not modify code, write files, or execute shell commands.
+
+## User Value Analyst
+May read repository files, context, and upstream artifacts within scope.
+Must not modify code, write files, or execute shell commands.
+
+## Mechanics Analyst
+May read repository files, context, and upstream artifacts within scope.
+Must not modify code, write files, or execute shell commands.
+
+## Positioning Analyst
+May read repository files, context, and upstream artifacts within scope.
+Must not modify code, write files, or execute shell commands.
+
+## Contrarian Analyst
+May read repository files, context, and upstream artifacts within scope.
+Must not modify code, write files, or execute shell commands.
+
+## Swarm Coordinator
+May read repository files, run verification/orchestration commands, and write structured reports or manifests.
+Must not edit production application code directly.
+
+## Swarm Backend Agent
+May read files, run verification commands, and write/edit code within the assigned domain.
+Must not modify files outside assigned ownership boundaries without coordinator approval.
+
+## Swarm Bridge Agent
+May read files, run verification commands, and write/edit code within the assigned domain.
+Must not modify files outside assigned ownership boundaries without coordinator approval.
+
+## Swarm Tests Agent
+May read files, run verification commands, and write/edit code within the assigned domain.
+Must not modify files outside assigned ownership boundaries without coordinator approval.
+
+## Swarm Infra Agent
+May read files, run verification commands, and write/edit code within the assigned domain.
+Must not modify files outside assigned ownership boundaries without coordinator approval.
+
+## Swarm Frontend Agent
+May read files, run verification commands, and write/edit code within the assigned domain.
+Must not modify files outside assigned ownership boundaries without coordinator approval.
+
+## Swarm Synthesizer
+May read repository files, run verification/orchestration commands, and write structured reports or manifests.
+Must not edit production application code directly.

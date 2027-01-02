@@ -97,6 +97,27 @@ export const ROLE_CATALOG = [
     triggers: ["dependency health", "supply-chain risk", "vulnerability scanning"],
     excludeWhen: ["no external dependencies"],
   },
+  {
+    name: "Red-Teamer", pack: "engineering", phase: 4,
+    keywords: ["red-team", "adversarial", "bypass", "probe", "synthetic input", "validator break"],
+    triggers: ["adversarial probe", "validator red-team", "rule bypass test"],
+    excludeWhen: ["no validator or rule surface"],
+    deliverableAffinity: ["Review"],
+  },
+  {
+    name: "Caption Auditor", pack: "engineering", phase: 4,
+    keywords: ["caption", "caption audit", "provenance-prompt", "trigger-first", "training manifest", "dataset metadata"],
+    triggers: ["caption compliance", "caption audit", "trigger-first ordering"],
+    excludeWhen: ["no training dataset"],
+    deliverableAffinity: ["Review"],
+  },
+  {
+    name: "Monster Taxonomy Verifier", pack: "engineering", phase: 4,
+    keywords: ["monster taxonomy", "species_tag", "anatomy_descriptor", "lora-separability", "creature canon"],
+    triggers: ["monster taxonomy", "creature canon audit", "monster lora readiness"],
+    excludeWhen: ["no creature canon"],
+    deliverableAffinity: ["Review"],
+  },
 
   // ── TREATMENT ──
   {
@@ -196,6 +217,13 @@ export const ROLE_CATALOG = [
     keywords: ["spec", "specification", "acceptance criteria", "edge case", "requirements", "nfr", "non-functional"],
     triggers: ["execution-grade spec", "acceptance criteria", "edge case enumeration"],
     excludeWhen: ["spec already exists"],
+    deliverableAffinity: ["Plan"],
+  },
+  {
+    name: "Information Architect", pack: "product", phase: 2,
+    keywords: ["information architecture", "content inventory", "navigation hierarchy", "findability", "site taxonomy"],
+    triggers: ["information architecture", "content inventory", "navigation hierarchy", "site taxonomy"],
+    excludeWhen: ["no navigation or information hierarchy concern"],
     deliverableAffinity: ["Plan"],
   },
 
