@@ -599,6 +599,13 @@ export function reroute(run, stepIndex, newRole, reason, cwd) {
   });
 
   saveRun(cwd, run);
+  if (step.status === "active" && run.status === "running") {
+    syncActiveRole(cwd, {
+      activeRole: newRole,
+      activePack: run.packKey || run.missionKey || null,
+      runId: run.id,
+    });
+  }
 }
 
 /**
@@ -732,6 +739,7 @@ export function blockStep(run, stepIndex, reason, cwd) {
     );
   }
 
+  const wasActive = step.status === "active";
   step.status = "blocked";
   step.note = reason;
   step.completedAt = new Date().toISOString();
@@ -745,6 +753,13 @@ export function blockStep(run, stepIndex, reason, cwd) {
   });
 
   saveRun(cwd, run);
+  if (wasActive) {
+    syncActiveRole(cwd, {
+      activeRole: null,
+      activePack: run.packKey || run.missionKey || null,
+      runId: run.id,
+    });
+  }
   // A blocked step ends the run only when nothing is left pending or active.
   // The run status stays as it was; the ledger row says "blocked".
   recordRunOutcome(run, cwd);
@@ -784,6 +799,7 @@ export function abandonRun(run, cwd) {
   run.status = "abandoned";
   run.completedAt = new Date().toISOString();
   saveRun(cwd, run);
+  syncActiveRole(cwd, { activeRole: null, activePack: null, runId: null });
   recordRunOutcome(run, cwd);
   return run;
 }
