@@ -111,7 +111,7 @@ export function loadRegistry(path, options = {}) {
   try {
     st = statSync(absPath, { bigint: true });
   } catch (err) {
-    if (err && typeof err === "object" && "code" in err && err.code === "ENOENT") {
+    if (err && typeof err === "object" && "code" in err && (err.code === "ENOENT" || err.code === "ENOTDIR")) {
       _registryCache.delete(cacheKey);
       return { registry: emptyRegistry(), byRole: new Map(), errors: [] };
     }

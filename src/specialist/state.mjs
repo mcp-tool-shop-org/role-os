@@ -101,7 +101,7 @@ export function loadState(path) {
   try {
     st = statSync(absPath, { bigint: true });
   } catch (err) {
-    if (err && typeof err === "object" && "code" in err && err.code === "ENOENT") {
+    if (err && typeof err === "object" && "code" in err && (err.code === "ENOENT" || err.code === "ENOTDIR")) {
       _stateCache.delete(absPath);
       return emptyState();
     }
