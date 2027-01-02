@@ -168,4 +168,37 @@ describe("field-log — accumulation summary (the Record's divergence field)", (
       assert.equal(summarizeFieldInputs(path, { role: "A" }).samples, 1);
     } finally { cleanup(); }
   });
+
+  it("streams large multi-chunk logs with role pre-filtering and invalidates summary cache on append (bc926cb6)", () => {
+    const { path, cleanup } = tmpLog();
+    try {
+      // Write >100 KiB across many unrelated roles plus a few target-role records (crosses 64 KiB chunk boundaries)
+      const filler = "x".repeat(3000);
+      for (let i = 0; i < 40; i++) {
+        logDispatchInput(path, OBS({ role: `Other Role ${i % 5}`, traceId: `o${i}`, input: `${filler}-${i}` }));
+      }
+      logDispatchInput(path, OBS({ role: "Target Role", traceId: "t1", ts: "2026-06-13T01:00:00Z", input: "alpha" }));
+      logDispatchInput(path, OBS({ role: "Target Role", traceId: "t2", ts: "2026-06-13T02:00:00Z", input: "beta" }));
+
+      const rows = readFieldInputs(path, { role: "Target Role" });
+      assert.equal(rows.length, 2);
+      assert.equal(rows[0].trace_id, "t1");
+      assert.equal(rows[1].trace_id, "t2");
+
+      const s1 = summarizeFieldInputs(path, { role: "Target Role", minSamples: 3 });
+      assert.equal(s1.samples, 2);
+      assert.equal(s1.test_ready, false);
+      assert.equal(s1.last_seen, "2026-06-13T02:00:00Z");
+
+      // Repeated call hits cache cleanly; appending invalidates cache via mtime+size change
+      const sCached = summarizeFieldInputs(path, { role: "Target Role", minSamples: 3 });
+      assert.deepEqual(sCached, s1);
+
+      logDispatchInput(path, OBS({ role: "Target Role", traceId: "t3", ts: "2026-06-13T03:00:00Z", input: "gamma" }));
+      const s2 = summarizeFieldInputs(path, { role: "Target Role", minSamples: 3 });
+      assert.equal(s2.samples, 3);
+      assert.equal(s2.test_ready, true);
+      assert.equal(s2.last_seen, "2026-06-13T03:00:00Z");
+    } finally { cleanup(); }
+  });
 });

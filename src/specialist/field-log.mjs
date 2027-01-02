@@ -17,9 +17,15 @@
  * not faked (honesty contract, record.mjs findings 16-17).
  */
 
-import { appendFileSync, readFileSync, existsSync, mkdirSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readSync, statSync } from "node:fs";
 import { dirname } from "node:path";
 import { createHash } from "node:crypto";
+import { StringDecoder } from "node:string_decoder";
+
+const READ_CHUNK_BYTES = 64 * 1024;
+const SUMMARY_CACHE_MAX = 256;
+/** @type {Map<string, { mtimeMs: number, size: number, value: object }>} */
+const summaryCache = new Map();
 
 /** Field inputs needed before the two-sample drift test is meaningful (Rabanser 2019). */
 export const DRIFT_MIN_SAMPLES = 100;
@@ -88,6 +94,54 @@ export function logDispatchInput(path, { role, ts, traceId, route, source, input
 }
 
 /**
+ * Stream-scan JSONL records in bounded chunks without reading the entire log
+ * into one giant string or JSON-parsing unrelated roles (bc926cb6).
+ *
+ * @param {string} path
+ * @param {string|undefined} roleFilter
+ * @param {(rec: object) => void} onRecord
+ */
+function forEachFieldInput(path, roleFilter, onRecord) {
+  if (!existsSync(path)) return;
+  const roleNeedle = typeof roleFilter === "string" && roleFilter.length > 0
+    ? JSON.stringify(roleFilter)
+    : null;
+  const fd = openSync(path, "r");
+  const buf = Buffer.allocUnsafe(READ_CHUNK_BYTES);
+  const decoder = new StringDecoder("utf8");
+  let carry = "";
+  const processLine = (rawLine) => {
+    const s = rawLine.trim();
+    if (!s) return;
+    if (roleNeedle !== null && !s.includes(roleNeedle)) return;
+    let rec;
+    try { rec = JSON.parse(s); } catch { return; }
+    if (!rec || typeof rec !== "object") return;
+    if (roleFilter && rec.role !== roleFilter) return;
+    onRecord(rec);
+  };
+  try {
+    while (true) {
+      const bytesRead = readSync(fd, buf, 0, READ_CHUNK_BYTES, null);
+      if (bytesRead <= 0) break;
+      const chunk = carry + decoder.write(buf.subarray(0, bytesRead));
+      let start = 0;
+      let nl = chunk.indexOf("\n", start);
+      while (nl !== -1) {
+        processLine(chunk.slice(start, nl));
+        start = nl + 1;
+        nl = chunk.indexOf("\n", start);
+      }
+      carry = chunk.slice(start);
+    }
+    const tail = carry + decoder.end();
+    if (tail) processLine(tail);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
  * Read field-input observations, optionally filtered by role. File order (oldest first).
  * Non-parsing lines are skipped (operator-editable in a pinch), matching events.mjs.
  *
@@ -98,15 +152,9 @@ export function logDispatchInput(path, { role, ts, traceId, route, source, input
 export function readFieldInputs(path, filter = {}) {
   if (!existsSync(path)) return [];
   const out = [];
-  for (const line of readFileSync(path, "utf8").split(/\r?\n/)) {
-    const s = line.trim();
-    if (!s) continue;
-    let rec;
-    try { rec = JSON.parse(s); } catch { continue; }
-    if (!rec || typeof rec !== "object") continue;
-    if (filter.role && rec.role !== filter.role) continue;
+  forEachFieldInput(path, filter.role, (rec) => {
     out.push(rec);
-  }
+  });
   return out;
 }
 
@@ -117,28 +165,57 @@ export function readFieldInputs(path, filter = {}) {
  *   "accumulating" — collecting toward the test threshold; `test_ready` flips at minSamples
  * The "monitored"/"stale" verdict states are intentionally future work, not emitted here.
  *
+ * Streams the log in bounded chunks with role pre-filtering and mtime+size caching so
+ * inspecting one role never retains all 4,000-char raw inputs in memory (bc926cb6).
+ *
  * @param {string} path
  * @param {object} [opts]
  * @param {string} [opts.role]
  * @param {number} [opts.minSamples]  threshold the drift test needs; default DRIFT_MIN_SAMPLES
  */
 export function summarizeFieldInputs(path, { role, minSamples = DRIFT_MIN_SAMPLES } = {}) {
-  const rows = readFieldInputs(path, { role });
-  if (!rows.length) {
+  let st;
+  try {
+    st = statSync(path);
+  } catch {
     return { status: "unmonitored", samples: 0, min_samples: minSamples, note: "no field inputs logged yet" };
   }
-  const distinct = new Set(rows.map((r) => r.input_sha256)).size;
-  const ready = rows.length >= minSamples;
-  return {
-    status: "accumulating",
-    samples: rows.length,
-    distinct_inputs: distinct,
-    specialist_routed: rows.filter((r) => r.source === "specialist").length,
-    min_samples: minSamples,
-    test_ready: ready,
-    last_seen: rows[rows.length - 1].ts,
-    note: ready
-      ? `${rows.length} field inputs (>= ${minSamples}) — ready for the field-vs-exam two-sample test`
-      : `${rows.length}/${minSamples} field inputs toward the drift test`,
-  };
+  const cacheKey = `${path}\0${role ?? ""}\0${minSamples}`;
+  const cached = summaryCache.get(cacheKey);
+  if (cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size) {
+    return { ...cached.value };
+  }
+
+  let samples = 0;
+  let specialistRouted = 0;
+  let lastSeen;
+  const distinct = new Set();
+  forEachFieldInput(path, role, (rec) => {
+    samples++;
+    distinct.add(rec.input_sha256);
+    if (rec.source === "specialist") specialistRouted++;
+    lastSeen = rec.ts;
+  });
+
+  const value = samples === 0
+    ? { status: "unmonitored", samples: 0, min_samples: minSamples, note: "no field inputs logged yet" }
+    : (() => {
+        const ready = samples >= minSamples;
+        return {
+          status: "accumulating",
+          samples,
+          distinct_inputs: distinct.size,
+          specialist_routed: specialistRouted,
+          min_samples: minSamples,
+          test_ready: ready,
+          last_seen: lastSeen,
+          note: ready
+            ? `${samples} field inputs (>= ${minSamples}) — ready for the field-vs-exam two-sample test`
+            : `${samples}/${minSamples} field inputs toward the drift test`,
+        };
+      })();
+
+  if (summaryCache.size >= SUMMARY_CACHE_MAX) summaryCache.clear();
+  summaryCache.set(cacheKey, { mtimeMs: st.mtimeMs, size: st.size, value });
+  return { ...value };
 }
