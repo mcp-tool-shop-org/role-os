@@ -43,23 +43,43 @@ export function applyFallbackPolicy(bundle, overlay) {
     };
   }
 
-  // Check for forbidden source hits
-  if ((summary.forbidden_hits ?? 0) > 0) {
-    // Forbidden sources were removed, but log the diagnostic
-    return {
-      state: "forbidden_hit",
-      action: "continue",
-      message: `${summary.forbidden_hits} forbidden source(s) removed from results`,
-    };
+  const forbiddenHits = summary.forbidden_hits ?? 0;
+  const forbiddenNote = forbiddenHits > 0
+    ? ` (${forbiddenHits} forbidden source(s) also removed)`
+    : "";
+
+  // Check for stale-dominant results BEFORE forbidden_hit so forbidden removals
+  // cannot mask stale evidence. Use per-chunk freshness metadata when available
+  // so stale selected chunks are never double-counted in the denominator.
+  const staleWarning = bundle.warnings?.find((w) => w.code === "STALE_DOMINANT");
+  const chunksWithFreshness = bundle.selected.filter(
+    (c) => typeof c?.metadata?.freshness?.status === "string"
+  );
+  let staleDominant = bundle.provenance?.freshness_posture === "stale" || Boolean(staleWarning);
+  let staleMessage = "";
+
+  if (chunksWithFreshness.length > 0) {
+    const staleSelected = chunksWithFreshness.filter(
+      (c) => c.metadata.freshness.status === "stale"
+    ).length;
+    if (staleSelected / chunksWithFreshness.length > 0.5) {
+      staleDominant = true;
+      staleMessage = `${staleSelected} of ${chunksWithFreshness.length} selected chunks are stale`;
+    }
+  } else {
+    const selectedCount = summary.selected_count ?? bundle.selected.length;
+    const staleCount = summary.stale_count ?? 0;
+    if (selectedCount > 0 && staleCount / selectedCount > 0.5) {
+      staleDominant = true;
+      staleMessage = `${staleCount} stale hit(s) across ${selectedCount} selected chunk(s)`;
+    }
   }
 
-  // Check for stale-dominant results
-  const totalRelevant = (summary.selected_count ?? 0) + (summary.stale_count ?? 0);
-  if (totalRelevant > 0 && (summary.stale_count ?? 0) / totalRelevant > 0.5) {
+  if (staleDominant) {
     return {
       state: "stale_dominant",
       action: "warn",
-      message: `${summary.stale_count} of ${totalRelevant} relevant candidates are stale`,
+      message: `${staleMessage || staleWarning?.message || "Majority of selected evidence is stale"}${forbiddenNote}`,
     };
   }
 
@@ -69,16 +89,26 @@ export function applyFallbackPolicy(bundle, overlay) {
     return {
       state: "conflicting",
       action: "warn",
-      message: conflictWarning.message,
+      message: `${conflictWarning.message}${forbiddenNote}`,
     };
   }
 
-  // Check for weak trust posture
+  // Check for weak trust posture BEFORE forbidden_hit so low-trust bundles
+  // cannot be promoted to strong merely because forbidden sources were filtered.
   if ((bundle.provenance?.trust_posture ?? "weak") === "weak") {
     return {
       state: "no_strong_match",
       action: "warn",
-      message: "All selected chunks are low-trust — bundle marked weak",
+      message: `All selected chunks are low-trust — bundle marked weak${forbiddenNote}`,
+    };
+  }
+
+  // Check for forbidden source hits (only after verifying surviving evidence is healthy)
+  if (forbiddenHits > 0) {
+    return {
+      state: "forbidden_hit",
+      action: "continue",
+      message: `${forbiddenHits} forbidden source(s) removed from results`,
     };
   }
 

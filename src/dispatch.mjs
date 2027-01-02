@@ -92,13 +92,59 @@ When you finish, produce a structured handoff:
  * @param {Object} [options.overrides] - Per-role config overrides
  * @returns {DispatchManifest}
  */
-export function buildDispatchManifest({ packetFile, packetContent, chainRoles, cwd, overrides = {}, packetKnowledge = null }) {
+function normalizeRoleKey(roleName) {
+  return String(roleName || "").trim().toLowerCase().replace(/\s+/g, "-");
+}
+
+function resolveStepKnowledge(entry, roleName, chainRoleIds, packetKnowledge, knowledgeByRole) {
+  if (entry?.knowledge !== undefined) {
+    return entry.knowledge;
+  }
+  const roleId = normalizeRoleKey(roleName);
+  if (knowledgeByRole && typeof knowledgeByRole === "object") {
+    if (Object.prototype.hasOwnProperty.call(knowledgeByRole, roleName)) {
+      return knowledgeByRole[roleName];
+    }
+    if (Object.prototype.hasOwnProperty.call(knowledgeByRole, roleId)) {
+      return knowledgeByRole[roleId];
+    }
+    return null;
+  }
+  if (!packetKnowledge) return null;
+
+  // Never broadcast a role-specific bundle belonging to one role in the chain
+  // onto steps for a different specialist role.
+  const bundleRoleId = normalizeRoleKey(packetKnowledge.retrieval_bundle?.role_id);
+  if (bundleRoleId && chainRoleIds.has(bundleRoleId) && bundleRoleId !== roleId) {
+    return null;
+  }
+  return packetKnowledge;
+}
+
+export function buildDispatchManifest({
+  packetFile,
+  packetContent,
+  chainRoles,
+  cwd,
+  overrides = {},
+  packetKnowledge = null,
+  knowledgeByRole = null,
+}) {
   const runId = `run-${Date.now()}`;
   const steps = [];
+  const chainRoleIds = new Set(chainRoles.map((entry) => normalizeRoleKey(entry?.role?.name)));
 
   for (let i = 0; i < chainRoles.length; i++) {
-    const { role } = chainRoles[i];
+    const entry = chainRoles[i];
+    const { role } = entry;
     const roleOverrides = overrides[role.name] || {};
+    const stepKnowledge = resolveStepKnowledge(
+      entry,
+      role.name,
+      chainRoleIds,
+      packetKnowledge,
+      knowledgeByRole,
+    );
 
     const chainContext = {
       stepNumber: i + 1,
@@ -114,7 +160,7 @@ export function buildDispatchManifest({ packetFile, packetContent, chainRoles, c
       role: role.name,
       pack: role.pack,
       tools: TOOL_PROFILES[role.name] || ["Read", "Glob", "Grep"],
-      systemPrompt: buildRolePrompt(role.name, packetContent, chainContext, packetKnowledge),
+      systemPrompt: buildRolePrompt(role.name, packetContent, chainContext, stepKnowledge),
       model: roleOverrides.model || DEFAULTS.model,
       maxTurns: roleOverrides.maxTurns || DEFAULTS.maxTurns,
       maxBudgetUsd: roleOverrides.maxBudgetUsd || DEFAULTS.maxBudgetUsd,
@@ -125,7 +171,7 @@ export function buildDispatchManifest({ packetFile, packetContent, chainRoles, c
         from: i > 0 ? chainRoles[i - 1].role.name : null,
         to: i < chainRoles.length - 1 ? chainRoles[i + 1].role.name : null,
       },
-      knowledge: knowledgeManifestSummary(packetKnowledge),
+      knowledge: knowledgeManifestSummary(stepKnowledge),
     });
   }
 
