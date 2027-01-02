@@ -935,7 +935,7 @@
       "testRunners": [
         "node --test"
       ],
-      "testedBy": 15,
+      "testedBy": 16,
       "testedThroughSpawn": true,
       "unresolvedSites": 0
     },
@@ -2071,7 +2071,7 @@
           "path": "AUDIT-TESTS-all-components.md"
         },
         {
-          "hash": "3be1d558b987b97cb850b53b5157e7fd734e4b714a3376d23ec9bd7cf1ab6c8a",
+          "hash": "12e8493f642f1cd38d85ccda571cff7f7f02c311193e1c8fe9509ac74365a9e0",
           "path": "CHANGELOG.md"
         },
         {
@@ -2155,11 +2155,11 @@
           "path": "eslint.config.js"
         },
         {
-          "hash": "fcbddff059ed43f7561cbc6bc11f364ca1c933c88b6123e85b80995c32d6c404",
+          "hash": "efc79867ffaeaca19329f21520202a6924a34a23149ef095563a3f37aace19a8",
           "path": "package-lock.json"
         },
         {
-          "hash": "a5a52f0b4ef8dba5cd7a25a294a1d4f75a13ea1d47025b5bc59cbdd0fb320862",
+          "hash": "85805b080e91399852cb66b10d38c5154f93cff0e12f13ecd5bd6c5e9cb2863c",
           "path": "package.json"
         },
         {
@@ -2243,7 +2243,7 @@
           "path": "site/astro.config.mjs"
         },
         {
-          "hash": "295b7f6c7f2145177af4ad2d8299e1bb8ebeec0aa43c58ec75b8d249715e2eb1",
+          "hash": "38adbab9436f103befb38593ae5bf97011968be339f15fb60f50143986798947",
           "path": "site/package-lock.json"
         },
         {
@@ -2559,10 +2559,10 @@
       "unresolvedSites": 0
     },
     {
-      "dynamicReads": 9,
+      "dynamicReads": 10,
       "dynamicSpawns": 8,
       "dynamicSpawnsInTests": 0,
-      "dynamicWrites": 1,
+      "dynamicWrites": 2,
       "entryPoints": [],
       "externals": 0,
       "files": [
@@ -3075,30 +3075,30 @@
             {
               "in": "updateStepState",
               "kind": "throw",
-              "line": 156
+              "line": 202
             },
             {
               "in": "updateStepState",
               "kind": "throw",
-              "line": 157
+              "line": 203
             },
             {
               "in": "saveManifest",
               "kind": "throw",
-              "line": 279
+              "line": 325
             },
             {
               "in": "loadManifest",
               "kind": "catch",
-              "line": 295
+              "line": 341
             },
             {
               "in": "loadManifest",
               "kind": "throw",
-              "line": 300
+              "line": 346
             }
           ],
-          "hash": "951efbe0ed8d3fa70bce5d41cf0fd87982c72435e35923c3fa82f15f42a63d58",
+          "hash": "d6180d4a80bf392a6a6cf87837e00415203fcdcb35c3bc1610419f31bf3d6666",
           "importOrder": [
             "src/escalation.mjs",
             "src/tool-profiles.mjs",
@@ -3240,8 +3240,12 @@
             "defaultSessionState",
             "readHookStdin",
             "readVerifiedSessionState",
+            "recordPrompt",
+            "recordTool",
             "resolveStateSecret",
             "signSessionState",
+            "startSession",
+            "updateSessionState",
             "verifySessionStateIntegrity",
             "warnOnce",
             "writeVerifiedSessionState"
@@ -3250,110 +3254,120 @@
             {
               "in": "atomicWriteFileSync",
               "kind": "catch",
-              "line": 61
+              "line": 67
             },
             {
               "in": "atomicWriteFileSync",
               "kind": "catch",
-              "line": 65
-            },
-            {
-              "in": "atomicWriteFileSync",
-              "kind": "catch",
-              "line": 68
+              "line": 69
             },
             {
               "in": "atomicWriteFileSync",
               "kind": "throw",
-              "line": 71
+              "line": 70
             },
             {
               "in": "warnOnce",
               "kind": "catch",
-              "line": 91
+              "line": 89
             },
             {
               "in": "readHookStdin",
               "kind": "catch",
-              "line": 108
+              "line": 106
             },
             {
               "in": "readHookStdin",
               "kind": "catch",
-              "line": 120
+              "line": 118
             },
             {
               "in": "ensurePrivateKeyDir",
               "kind": "catch",
-              "line": 137
+              "line": 135
             },
             {
               "in": "ensurePrivateKeyDir",
               "kind": "catch",
-              "line": 143
+              "line": 141
             },
             {
               "in": "ensurePrivateKeyDir",
               "kind": "catch",
-              "line": 150
+              "line": 148
             },
             {
               "in": "ensurePrivateKeyDir",
               "kind": "catch",
-              "line": 162
+              "line": 160
             },
             {
               "in": "readValidatedKeyFile",
               "kind": "catch",
-              "line": 174
+              "line": 172
             },
             {
               "in": "readValidatedKeyFile",
               "kind": "catch",
-              "line": 196
+              "line": 194
             },
             {
               "in": "readValidatedKeyFile",
               "kind": "catch",
-              "line": 202
+              "line": 200
             },
             {
               "in": "createValidatedKeyFile",
               "kind": "catch",
-              "line": 221
+              "line": 219
             },
             {
               "in": "createValidatedKeyFile",
               "kind": "catch",
-              "line": 230
+              "line": 228
             },
             {
               "in": "resolveStateSecret",
               "kind": "catch",
-              "line": 266
+              "line": 264
             },
             {
               "in": "resolveStateSecret",
               "kind": "catch",
-              "line": 288
+              "line": 286
             },
             {
               "in": "resolveStateSecret",
               "kind": "catch",
-              "line": 296
+              "line": 294
             },
             {
               "in": "readVerifiedSessionState",
               "kind": "catch",
-              "line": 399
+              "line": 397
             },
             {
               "in": "readVerifiedSessionState",
               "kind": "catch",
-              "line": 415
+              "line": 413
+            },
+            {
+              "in": "withSessionLock",
+              "kind": "catch",
+              "line": 478
+            },
+            {
+              "in": "withSessionLock",
+              "kind": "throw",
+              "line": 479
+            },
+            {
+              "in": "withSessionLock",
+              "kind": "throw",
+              "line": 480
             }
           ],
-          "hash": "0c72d1303f89cf2676e0292ab351cdd5b1b27a9769099adb66d89ccf672f1c79",
+          "hash": "d4505209230700d57caf679e891e913f3977ce1f37d2d9229214aa6670a20194",
           "path": "src/hook-utils.mjs"
         },
         {
@@ -3378,40 +3392,35 @@
             {
               "in": "readSessionState",
               "kind": "catch",
-              "line": 129
-            },
-            {
-              "in": "saveSessionState",
-              "kind": "catch",
-              "line": 204
+              "line": 133
             },
             {
               "in": "onPromptSubmit",
               "kind": "catch",
-              "line": 320
+              "line": 267
             },
             {
               "in": "loadToolContracts",
               "kind": "catch",
-              "line": 345
+              "line": 293
             },
             {
               "in": "loadToolContracts",
               "kind": "catch",
-              "line": 358
+              "line": 306
             },
             {
               "in": "conformanceAdvisory",
               "kind": "catch",
-              "line": 401
+              "line": 349
             },
             {
               "in": "onPreToolUse",
               "kind": "catch",
-              "line": 460
+              "line": 408
             }
           ],
-          "hash": "9ed13c1bb49579cb75e1141af0cc96f18de4c0dd14e9a9e73675421435adc1c0",
+          "hash": "655e3b5def03d81fc2e3b44bdfcda7454b6b5bd01eeff1ca4ca15c83883e042c",
           "importOrder": [
             "src/specialist/conformance-floor.mjs",
             "src/specialist/capability-gate.mjs",
@@ -3885,11 +3894,11 @@
           "exports": [
             "applyFallbackPolicy"
           ],
-          "hash": "acbb8d2c53a7ea321a6d4a9ffda10b8c8c1024ad13d7d2f236ce3c001a177ade",
+          "hash": "6237473bc191459fa270ad5c3e4b426285bb44cbc020d85e7a1cefa7e9592637",
           "path": "src/knowledge/fallback-policy.mjs"
         },
         {
-          "hash": "805dd3fa9712c1bcee2d44c5cb554ef0d54b4b77d0baf354118513cc190f1a42",
+          "hash": "932d4f0ba78c295f65b3bc53cab7ebf9774966a92379764e32624418b7052f9b",
           "importOrder": [
             "src/knowledge/resolve-overlay.mjs",
             "src/knowledge/retrieve-for-dispatch.mjs",
@@ -3936,11 +3945,20 @@
         },
         {
           "exports": [
+            "autoConfigureKnowledge",
             "configureKnowledge",
             "isKnowledgeConfigured",
+            "resetKnowledgeConfiguration",
             "retrieveForDispatch"
           ],
-          "hash": "ebbd7985c26ba27d3c76ef41248c4893cf7414a74c1032d1dc63697f06192dfe",
+          "failurePaths": [
+            {
+              "in": "autoConfigureKnowledge",
+              "kind": "catch",
+              "line": 115
+            }
+          ],
+          "hash": "9ab7cd7962411ae768418325b8c4ef7cb2b81aceca85879c785547c1eb036326",
           "importOrder": [
             "src/knowledge/resolve-overlay.mjs",
             "src/knowledge/fallback-policy.mjs"
@@ -4453,94 +4471,96 @@
             {
               "in": "requireActiveRun",
               "kind": "throw",
-              "line": 43
+              "line": 44
             },
             {
               "in": "runCommand",
               "kind": "throw",
-              "line": 88
+              "line": 89
             },
             {
               "in": "runCommand",
               "kind": "throw",
-              "line": 94
+              "line": 95
             },
             {
               "in": "resumeCommand",
               "kind": "throw",
-              "line": 147
+              "line": 158
             },
             {
               "in": "explainCommand",
               "kind": "throw",
-              "line": 218
+              "line": 229
             },
             {
               "in": "completeCommand",
               "kind": "throw",
-              "line": 235
+              "line": 246
             },
             {
               "in": "failCommand",
               "kind": "throw",
-              "line": 263
+              "line": 274
             },
             {
               "in": "retryCommand",
               "kind": "throw",
-              "line": 287
+              "line": 298
             },
             {
               "in": "rerouteCommand",
               "kind": "throw",
-              "line": 302
+              "line": 313
             },
             {
               "in": "escalateCommand",
               "kind": "throw",
-              "line": 319
+              "line": 330
             },
             {
               "in": "blockCommand",
               "kind": "throw",
-              "line": 340
+              "line": 351
             },
             {
               "in": "reopenCommand",
               "kind": "throw",
-              "line": 356
+              "line": 367
             },
             {
               "in": "abandonCommand",
               "kind": "throw",
-              "line": 373
+              "line": 384
             },
             {
               "in": "abandonCommand",
               "kind": "throw",
-              "line": 385
+              "line": 396
             },
             {
               "in": "reportCommand",
               "kind": "throw",
-              "line": 406
+              "line": 417
             },
             {
               "in": "frictionCommand",
               "kind": "throw",
-              "line": 428
+              "line": 439
             }
           ],
-          "hash": "06cf083824429195f65b628fae4fa8bb102f02952457b58e928cb5c14d80884d",
+          "hash": "88c17556a256b5060f66005de9117052d2a61a76b9e4276812995cac5bdd6d53",
           "importOrder": [
             "src/run.mjs",
             "src/calibration.mjs",
             "src/artifacts.mjs",
-            "src/swarm/build-gate.mjs"
+            "src/swarm/build-gate.mjs",
+            "src/knowledge/index.mjs"
           ],
           "importsFiles": [
             "src/artifacts.mjs",
             "src/calibration.mjs",
+            "src/knowledge/index.mjs",
             "src/run.mjs",
             "src/swarm/build-gate.mjs"
           ],
@@ -4603,120 +4623,120 @@
             {
               "in": "createPersistentRun",
               "kind": "catch",
-              "line": 188
+              "line": 201
             },
             {
               "in": "buildPackSteps",
               "kind": "throw",
-              "line": 263
+              "line": 279
             },
             {
               "in": "completeCurrentStep",
               "kind": "throw",
-              "line": 450
+              "line": 466
             },
             {
               "in": "completeCurrentStepAsync",
-              "kind": "throw",
-              "line": 467
-            },
-            {
-              "in": "failCurrentStep",
               "kind": "throw",
               "line": 483
             },
             {
               "in": "failCurrentStep",
               "kind": "throw",
-              "line": 487
+              "line": 499
+            },
+            {
+              "in": "failCurrentStep",
+              "kind": "throw",
+              "line": 503
             },
             {
               "in": "resumeRun",
               "kind": "throw",
-              "line": 537
+              "line": 553
             },
             {
               "in": "reroute",
               "kind": "throw",
-              "line": 583
+              "line": 599
             },
             {
               "in": "reroute",
               "kind": "throw",
-              "line": 584
+              "line": 600
             },
             {
               "in": "reroute",
               "kind": "throw",
-              "line": 586
+              "line": 602
             },
             {
               "in": "retry",
               "kind": "throw",
-              "line": 680
+              "line": 703
             },
             {
               "in": "retry",
               "kind": "throw",
-              "line": 683
+              "line": 706
             },
             {
               "in": "blockStep",
               "kind": "throw",
-              "line": 725
+              "line": 748
             },
             {
               "in": "blockStep",
               "kind": "throw",
-              "line": 729
+              "line": 752
             },
             {
               "in": "abandonRun",
               "kind": "throw",
-              "line": 765
+              "line": 796
             },
             {
               "in": "abandonRun",
-              "kind": "throw",
-              "line": 771
-            },
-            {
-              "in": "abandonRun",
-              "kind": "throw",
-              "line": 782
-            },
-            {
-              "in": "reopenStep",
-              "kind": "throw",
-              "line": 800
-            },
-            {
-              "in": "reopenStep",
               "kind": "throw",
               "line": 802
             },
             {
+              "in": "abandonRun",
+              "kind": "throw",
+              "line": 813
+            },
+            {
+              "in": "reopenStep",
+              "kind": "throw",
+              "line": 832
+            },
+            {
+              "in": "reopenStep",
+              "kind": "throw",
+              "line": 834
+            },
+            {
               "in": "loadRun",
               "kind": "catch",
-              "line": 1104
+              "line": 1141
             },
             {
               "in": "loadRun",
               "kind": "throw",
-              "line": 1110
+              "line": 1147
             },
             {
               "in": "listRuns",
               "kind": "catch",
-              "line": 1142
+              "line": 1179
             },
             {
               "in": "findActiveRun",
               "kind": "catch",
-              "line": 1173
+              "line": 1210
             }
           ],
-          "hash": "06624ff96017b9c5e2c0d2cb06ab30e9b55a22805f938a16dc896696c504c472",
+          "hash": "ca82ca03bc8e6d28e2ae8acb4988c9e07bc6a553f1e698642ba9959f8638f694",
           "importOrder": [
             "src/entry.mjs",
             "src/mission.mjs",
@@ -5439,22 +5459,17 @@
             {
               "in": "expandTilde",
               "kind": "catch",
-              "line": 328
+              "line": 347
             },
             {
               "in": "expandTilde",
               "kind": "catch",
-              "line": 336
+              "line": 355
             },
             {
               "in": "resolveCanonicalPath",
               "kind": "catch",
-              "line": 451
-            },
-            {
-              "in": "resolveCanonicalPath",
-              "kind": "catch",
-              "line": 468
+              "line": 470
             },
             {
               "in": "resolveCanonicalPath",
@@ -5462,72 +5477,107 @@
               "line": 487
             },
             {
-              "in": "getStateKeyTargets",
+              "in": "resolveCanonicalPath",
               "kind": "catch",
-              "line": 534
+              "line": 506
             },
             {
               "in": "getStateKeyTargets",
               "kind": "catch",
-              "line": 548
+              "line": 553
+            },
+            {
+              "in": "getStateKeyTargets",
+              "kind": "catch",
+              "line": 567
             },
             {
               "in": "splitGlobChars",
               "kind": "catch",
-              "line": 850
+              "line": 869
             },
             {
               "in": "seedShellVars",
               "kind": "catch",
-              "line": 1323
+              "line": 1342
             },
             {
               "in": "seedShellVars",
               "kind": "catch",
-              "line": 1336
+              "line": 1355
+            },
+            {
+              "in": "unwrapCommandTokens",
+              "kind": "throw",
+              "line": 2904
+            },
+            {
+              "in": "unwrapCommandTokens",
+              "kind": "throw",
+              "line": 2907
+            },
+            {
+              "in": "archiveRoots",
+              "kind": "throw",
+              "line": 3537
+            },
+            {
+              "in": "archiveRoots",
+              "kind": "throw",
+              "line": 3539
+            },
+            {
+              "in": "checkFollowedLinks",
+              "kind": "catch",
+              "line": 3561
+            },
+            {
+              "in": "checkFollowedLinks",
+              "kind": "throw",
+              "line": 3563
             },
             {
               "in": "checkControlFileProtection",
               "kind": "catch",
-              "line": 4197
+              "line": 4321
             },
             {
               "in": "loadCapabilities",
               "kind": "catch",
-              "line": 4441
+              "line": 4567
             },
             {
               "in": "loadCapabilities",
               "kind": "throw",
-              "line": 4442
+              "line": 4568
             },
             {
               "in": "loadCapabilities",
-              "kind": "catch",
-              "line": 4447
-            },
-            {
-              "in": "loadCapabilities",
-              "kind": "throw",
-              "line": 4448
-            },
-            {
-              "in": "loadCapabilities",
-              "kind": "throw",
-              "line": 4451
-            },
-            {
-              "in": "capabilityGate",
               "kind": "catch",
               "line": 4573
             },
             {
+              "in": "loadCapabilities",
+              "kind": "throw",
+              "line": 4574
+            },
+            {
+              "in": "loadCapabilities",
+              "kind": "throw",
+              "line": 4577
+            },
+            {
               "in": "capabilityGate",
               "kind": "catch",
-              "line": 4605
+              "line": 4699
+            },
+            {
+              "in": "capabilityGate",
+              "kind": "catch",
+              "line": 4731
             }
           ],
-          "hash": "04925e8b7dca5327d80a8ec07f88babed04eb06d5f86b661407b08b546b63a8e",
+          "hash": "0563b7becea163b048b576a4a91055cb839eef9e83c814e7e1decfe6ddad8b8b",
           "path": "src/specialist/capability-gate.mjs"
         },
         {
@@ -6995,10 +7045,10 @@
           "where": [
             "caller"
           ],
-          "writes": 21
+          "writes": 24
         },
         {
-          "reads": 6,
+          "reads": 5,
           "where": [
             "caller",
             "cwd"
@@ -7015,12 +7065,12 @@
           "writes": 2
         },
         {
-          "reads": 12,
+          "reads": 13,
           "where": [
             "caller",
             "cwd:.claude/"
           ],
-          "writes": 10
+          "writes": 8
         },
         {
           "reads": 1,
@@ -7199,13 +7249,20 @@
         }
       ],
       "outsideReads": 193,
-      "outsideWrites": 63,
+      "outsideWrites": 64,
       "role": "code",
       "testRunners": [
         "node --test"
       ],
-      "testedBy": 79,
-      "unresolvedSites": 0
+      "testedBy": 83,
+      "unresolvedNamed": [
+        {
+          "path": "src/knowledge/retrieve-for-dispatch.mjs",
+          "specifier": null,
+          "why": "dynamic"
+        }
+      ],
+      "unresolvedSites": 1
     },
     {
       "dynamicReads": 0,
@@ -7492,8 +7549,8 @@
     },
     {
       "dynamicReads": 0,
-      "dynamicSpawns": 5,
-      "dynamicSpawnsInTests": 5,
+      "dynamicSpawns": 7,
+      "dynamicSpawnsInTests": 7,
       "dynamicWrites": 0,
       "entryPoints": [],
       "externals": 0,
@@ -7595,7 +7652,7 @@
           "testFramework": "node --test"
         },
         {
-          "hash": "75b8d7a5863a4eea700212439cb1e9d4a68888510e377aa0fd7031ff69008e0b",
+          "hash": "816a79509cc2f95418ec334b71b7b3f5fb79f99c13057da39eb27b1c0c0d3a68",
           "importOrder": [
             "src/specialist/capability-gate.mjs",
             "src/hooks.mjs"
@@ -7821,6 +7878,20 @@
           "testFramework": "node --test"
         },
         {
+          "hash": "4ddbdcea9103f533fe026a1c7964d14e6b91fb48aace5228ec744d5fbdd5ef55",
+          "importsFiles": [
+            "src/specialist/capability-gate.mjs"
+          ],
+          "names": [
+            ".claude/hooks/pre-tool-use.mjs"
+          ],
+          "path": "test/hook-boundaries.test.mjs",
+          "spawns": [
+            "bin/roleos.mjs"
+          ],
+          "testFramework": "node --test"
+        },
+        {
           "hash": "cbc78f845cace85f25277c6233f96347594ec2e7649717501f5c072adc626c73",
           "importsFiles": [
             "src/hook-utils.mjs",
@@ -7830,7 +7901,7 @@
           "testFramework": "node --test"
         },
         {
-          "hash": "69165aa5f292e4ce66d576e0a1e04a947e4ecdf811971fd9fc25611d35198818",
+          "hash": "96369e1ccd1ce35fa0847044ee4534b2e51d9373f441a2087e6115cc19391d1f",
           "importsFiles": [
             "src/hooks.mjs",
             "src/tool-profiles.mjs"
@@ -7899,6 +7970,23 @@
             "src/knowledge/render-knowledge-block.mjs"
           ],
           "path": "test/knowledge-prompt.test.mjs",
+          "testFramework": "node --test"
+        },
+        {
+          "hash": "8f63d2143afdece4206eb9b308c53d0542f45e9d05c066fddb505b90298b41c5",
+          "importOrder": [
+            "src/knowledge/index.mjs",
+            "src/dispatch.mjs",
+            "src/run.mjs",
+            "src/run-cmd.mjs"
+          ],
+          "importsFiles": [
+            "src/dispatch.mjs",
+            "src/knowledge/index.mjs",
+            "src/run-cmd.mjs",
+            "src/run.mjs"
+          ],
+          "path": "test/knowledge-wiring-fallback.test.mjs",
           "testFramework": "node --test"
         },
         {
@@ -8119,6 +8207,19 @@
           "testFramework": "node --test"
         },
         {
+          "hash": "f5a62f0f42425083e11fbb131e530ab04e7fb830bf196ae7c261f6eef498b085",
+          "importOrder": [
+            "src/run.mjs",
+            "src/hooks.mjs"
+          ],
+          "importsFiles": [
+            "src/hooks.mjs",
+            "src/run.mjs"
+          ],
+          "path": "test/run-intervention-sync.test.mjs",
+          "testFramework": "node --test"
+        },
+        {
           "hash": "d5d3704291ecad74475c85ed559d1370a86a44eb866dc02e570a062ced7fd6ca",
           "importsFiles": [
             "src/run.mjs"
@@ -8137,6 +8238,22 @@
             "src/run.mjs"
           ],
           "path": "test/run.test.mjs",
+          "testFramework": "node --test"
+        },
+        {
+          "hash": "b6289b827cd47304fe472c62a41bb13105d5449f6b0fa8ec642549c957e54e9d",
+          "importOrder": [
+            "src/hooks.mjs",
+            "src/hook-utils.mjs"
+          ],
+          "importsFiles": [
+            "src/hook-utils.mjs",
+            "src/hooks.mjs"
+          ],
+          "names": [
+            ".claude/hooks/pre-tool-use.mjs"
+          ],
+          "path": "test/session-writers.test.mjs",
           "testFramework": "node --test"
         },
         {
@@ -10042,7 +10159,7 @@
         {
           "boundary": "test",
           "depth": 0,
-          "files": 82
+          "files": 86
         },
         {
           "boundary": "tools",
@@ -10255,6 +10372,12 @@
         {
           "job": "test",
           "matched": true,
+          "path": "test/hook-boundaries.test.mjs",
+          "runKind": "executes"
+        },
+        {
+          "job": "test",
+          "matched": true,
           "path": "test/hook-utils.test.mjs",
           "runKind": "executes"
         },
@@ -10292,6 +10415,12 @@
           "job": "test",
           "matched": true,
           "path": "test/knowledge-prompt.test.mjs",
+          "runKind": "executes"
+        },
+        {
+          "job": "test",
+          "matched": true,
+          "path": "test/knowledge-wiring-fallback.test.mjs",
           "runKind": "executes"
         },
         {
@@ -10417,6 +10546,12 @@
         {
           "job": "test",
           "matched": true,
+          "path": "test/run-intervention-sync.test.mjs",
+          "runKind": "executes"
+        },
+        {
+          "job": "test",
+          "matched": true,
           "path": "test/run-trials.test.mjs",
           "runKind": "executes"
         },
@@ -10424,6 +10559,12 @@
           "job": "test",
           "matched": true,
           "path": "test/run.test.mjs",
+          "runKind": "executes"
+        },
+        {
+          "job": "test",
+          "matched": true,
+          "path": "test/session-writers.test.mjs",
           "runKind": "executes"
         },
         {
@@ -10609,7 +10750,7 @@
           "runKind": "executes"
         }
       ],
-      "runsCount": 92,
+      "runsCount": 96,
       "secrets": [],
       "sends": {
         "deploysPages": false,
@@ -10625,7 +10766,7 @@
       "tests": [
         {
           "coverage": true,
-          "files": 82,
+          "files": 86,
           "job": "test",
           "junit": true,
           "runner": "node --test",
@@ -10635,7 +10776,7 @@
           ]
         },
         {
-          "files": 82,
+          "files": 86,
           "job": "test",
           "runner": "node --test",
           "step": "11",
@@ -10698,7 +10839,8 @@
       "untrackedLandings": [
         ".claude/calibration",
         ".claude/calibration/outcome-ledger.jsonl",
-        ".claude/hooks/session-state.json"
+        ".claude/hooks/session-state.json",
+        ".claude/hooks/session-state.json.lock"
       ],
       "uses": [
         "actions/checkout",
@@ -11018,7 +11160,7 @@
         {
           "boundary": "test",
           "depth": 0,
-          "files": 82
+          "files": 86
         }
       ],
       "readers": [],
@@ -11211,6 +11353,12 @@
         {
           "job": "publish",
           "matched": true,
+          "path": "test/hook-boundaries.test.mjs",
+          "runKind": "executes"
+        },
+        {
+          "job": "publish",
+          "matched": true,
           "path": "test/hook-utils.test.mjs",
           "runKind": "executes"
         },
@@ -11248,6 +11396,12 @@
           "job": "publish",
           "matched": true,
           "path": "test/knowledge-prompt.test.mjs",
+          "runKind": "executes"
+        },
+        {
+          "job": "publish",
+          "matched": true,
+          "path": "test/knowledge-wiring-fallback.test.mjs",
           "runKind": "executes"
         },
         {
@@ -11373,6 +11527,12 @@
         {
           "job": "publish",
           "matched": true,
+          "path": "test/run-intervention-sync.test.mjs",
+          "runKind": "executes"
+        },
+        {
+          "job": "publish",
+          "matched": true,
           "path": "test/run-trials.test.mjs",
           "runKind": "executes"
         },
@@ -11380,6 +11540,12 @@
           "job": "publish",
           "matched": true,
           "path": "test/run.test.mjs",
+          "runKind": "executes"
+        },
+        {
+          "job": "publish",
+          "matched": true,
+          "path": "test/session-writers.test.mjs",
           "runKind": "executes"
         },
         {
@@ -11545,7 +11711,7 @@
           "runKind": "executes"
         }
       ],
-      "runsCount": 86,
+      "runsCount": 90,
       "secrets": [],
       "sends": {
         "deploysPages": false,
@@ -11560,7 +11726,7 @@
       "stages": [],
       "tests": [
         {
-          "files": 82,
+          "files": 86,
           "job": "publish",
           "runner": "node --test",
           "step": "6",
@@ -11583,7 +11749,8 @@
       "untrackedLandings": [
         ".claude/calibration",
         ".claude/calibration/outcome-ledger.jsonl",
-        ".claude/hooks/session-state.json"
+        ".claude/hooks/session-state.json",
+        ".claude/hooks/session-state.json.lock"
       ],
       "uses": [
         "actions/checkout",
@@ -11711,7 +11878,8 @@
       "untrackedLandings": [
         ".claude/calibration",
         ".claude/calibration/outcome-ledger.jsonl",
-        ".claude/hooks/session-state.json"
+        ".claude/hooks/session-state.json",
+        ".claude/hooks/session-state.json.lock"
       ],
       "uses": [],
       "usesWorkflowToken": false
@@ -11747,8 +11915,8 @@
   ],
   "engine": "1.28.0",
   "generatedFrom": {
-    "commit": "1216949cbe6bfcad3888b6b8ccb969ff45689192",
-    "tracked": 659
+    "commit": "7edc4c86f68896d1a255b4434187e2a45c6afc30",
+    "tracked": 663
   },
   "landings": [
     {
@@ -11882,6 +12050,17 @@
         }
       ],
       "target": ".claude/hooks/session-state.json",
+      "tracked": false,
+      "writers": [
+        {
+          "by": "src/hook-utils.mjs",
+          "confidence": "ast"
+        }
+      ]
+    },
+    {
+      "readers": [],
+      "target": ".claude/hooks/session-state.json.lock",
       "tracked": false,
       "writers": [
         {
@@ -13766,7 +13945,7 @@
       "path": "package.json",
       "role": "root",
       "roleFrom": "the root manifest",
-      "version": "2.12.6"
+      "version": "2.12.7"
     },
     {
       "name": "site",
@@ -13891,12 +14070,12 @@
       "name": "role-os",
       "purl": "pkg:npm/role-os",
       "repository": "https://github.com/mcp-tool-shop-org/role-os",
-      "version": "2.12.6"
+      "version": "2.12.7"
     }
   ],
   "submodules": [],
   "symlinks": [],
-  "testFiles": 87,
+  "testFiles": 91,
   "testsNotRun": [
     "tools/conformance-dataset/live-tools/test_prep_inputs_empty.mjs"
   ],

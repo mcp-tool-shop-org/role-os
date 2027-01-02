@@ -10,11 +10,16 @@
  * When no corpus is available, returns a governed stub (graceful degradation).
  */
 
+import { existsSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolveOverlay } from "./resolve-overlay.mjs";
 import { applyFallbackPolicy } from "./fallback-policy.mjs";
 
+const __dirname = dirname(fileURLToPath(import.meta.url));
+
 // ── Corpus Store Singleton ──────────────────────────────────────────
-// Lazy-loaded. Role OS sets this via configureKnowledge().
+// Lazy-loaded. Role OS sets this via configureKnowledge() or autoConfigureKnowledge().
 let _store = null;
 let _retrieveFn = null;
 
@@ -32,10 +37,104 @@ export function configureKnowledge({ store, retrieve }) {
 }
 
 /**
+ * Clear the active knowledge configuration (primarily for test isolation).
+ */
+export function resetKnowledgeConfiguration() {
+  _store = null;
+  _retrieveFn = null;
+}
+
+/**
  * Check if knowledge subsystem is configured with a live corpus.
  */
 export function isKnowledgeConfigured() {
   return _store !== null && _retrieveFn !== null;
+}
+
+/**
+ * Discover and wire a live knowledge-core corpus for CLI and run entrypoints.
+ *
+ * Checks (in priority order):
+ *   1. Explicit options (`dbPath`, `corpusPath`)
+ *   2. Environment variables (`ROLEOS_KNOWLEDGE_DB`, `ROLEOS_KNOWLEDGE_CORPUS`)
+ *   3. Project-local `.claude/knowledge/corpus.db` or `.claude/knowledge/corpus.json`
+ *
+ * Loads `knowledge-core` from `opts.coreModule`, `opts.corePath`, `ROLEOS_KNOWLEDGE_CORE`,
+ * `@mcptoolshop/knowledge-core`, sibling `../knowledge-core/dist/index.js`, or nested
+ * `./knowledge-core/dist/index.js`. Degrades cleanly when no corpus or engine is present.
+ *
+ * @param {Object} [opts]
+ * @param {string} [opts.cwd]
+ * @param {string} [opts.dbPath]
+ * @param {string} [opts.corpusPath]
+ * @param {string} [opts.corePath]
+ * @param {Object} [opts.coreModule]
+ * @param {boolean} [opts.force]
+ * @returns {Promise<{ configured: boolean, source: string, corpusPath?: string }>}
+ */
+export async function autoConfigureKnowledge(opts = {}) {
+  if (isKnowledgeConfigured() && !opts.force) {
+    return { configured: true, source: "already-configured" };
+  }
+
+  const cwd = opts.cwd ? resolve(opts.cwd) : process.cwd();
+  const dbCandidate = opts.dbPath || process.env.ROLEOS_KNOWLEDGE_DB || join(cwd, ".claude", "knowledge", "corpus.db");
+  const corpusCandidate = opts.corpusPath || process.env.ROLEOS_KNOWLEDGE_CORPUS || join(cwd, ".claude", "knowledge", "corpus.json");
+
+  const resolvedDb = dbCandidate && existsSync(dbCandidate) ? resolve(dbCandidate) : null;
+  const resolvedCorpus = !resolvedDb && corpusCandidate && existsSync(corpusCandidate)
+    ? resolve(corpusCandidate)
+    : null;
+
+  if (!resolvedDb && !resolvedCorpus) {
+    return { configured: false, source: "no-corpus" };
+  }
+
+  let coreMod = opts.coreModule || null;
+  if (!coreMod) {
+    const moduleCandidates = [];
+    if (opts.corePath) moduleCandidates.push(resolve(opts.corePath));
+    if (process.env.ROLEOS_KNOWLEDGE_CORE) moduleCandidates.push(resolve(process.env.ROLEOS_KNOWLEDGE_CORE));
+    moduleCandidates.push(
+      "@mcptoolshop/knowledge-core",
+      join(resolve(__dirname, "..", "..", ".."), "knowledge-core", "dist", "index.js"),
+      join(resolve(__dirname, "..", ".."), "knowledge-core", "dist", "index.js"),
+    );
+
+    for (const candidate of moduleCandidates) {
+      if (candidate !== "@mcptoolshop/knowledge-core" && !existsSync(candidate)) continue;
+      try {
+        const spec = candidate === "@mcptoolshop/knowledge-core"
+          ? candidate
+          : pathToFileURL(candidate).href;
+        const loaded = await import(spec);
+        if (loaded && typeof loaded.CorpusStore === "function" && typeof loaded.retrieve === "function") {
+          coreMod = loaded;
+          break;
+        }
+      } catch {
+        // Try next candidate
+      }
+    }
+  }
+
+  if (!coreMod || typeof coreMod.CorpusStore !== "function" || typeof coreMod.retrieve !== "function") {
+    return { configured: false, source: "no-engine" };
+  }
+
+  if (resolvedDb) {
+    const store = new coreMod.CorpusStore(resolvedDb);
+    configureKnowledge({ store, retrieve: coreMod.retrieve });
+    return { configured: true, source: "db", corpusPath: resolvedDb };
+  }
+
+  if (typeof coreMod.ingestFixtureCorpus !== "function") {
+    return { configured: false, source: "no-ingester" };
+  }
+  const store = new coreMod.CorpusStore(":memory:");
+  coreMod.ingestFixtureCorpus(store, resolvedCorpus);
+  configureKnowledge({ store, retrieve: coreMod.retrieve });
+  return { configured: true, source: "fixture", corpusPath: resolvedCorpus };
 }
 
 /**
@@ -102,7 +201,11 @@ function deriveStatus(fallback, bundle) {
     case "no_strong_match": return "weak";
     case "stale_dominant": return "stale";
     case "conflicting": return "conflicted";
-    case "forbidden_hit": return "strong"; // forbidden sources removed = governance working
+    case "forbidden_hit": {
+      if (bundle?.provenance?.freshness_posture === "stale") return "stale";
+      if ((bundle?.provenance?.trust_posture ?? "weak") === "weak") return "weak";
+      return "strong";
+    }
     default: return "weak";
   }
 }

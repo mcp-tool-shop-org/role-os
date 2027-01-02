@@ -28,6 +28,7 @@ import {
 import { calibrationSnapshot } from "./calibration.mjs";
 import { warnArtifactValidation } from "./artifacts.mjs";
 import { formatBuildGateStatus } from "./swarm/build-gate.mjs";
+import { autoConfigureKnowledge } from "./knowledge/index.mjs";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -100,17 +101,27 @@ export async function runCommand(args) {
   // roleos run "<task>"
   const opts = {};
 
-  // Parse --mission= and --pack= flags
+  // Parse --mission=, --pack=, --knowledge-db=, and --knowledge-corpus= flags
   for (const arg of args) {
     if (arg.startsWith("--mission=")) {
       opts.forceMission = arg.slice("--mission=".length);
     } else if (arg.startsWith("--pack=")) {
       opts.forcePack = arg.slice("--pack=".length);
+    } else if (arg.startsWith("--knowledge-db=")) {
+      opts.knowledgeDb = arg.slice("--knowledge-db=".length);
+    } else if (arg.startsWith("--knowledge-corpus=")) {
+      opts.knowledgeCorpus = arg.slice("--knowledge-corpus=".length);
     }
   }
 
   // Strip flags from task description
   const taskText = args.filter(a => !a.startsWith("--")).join(" ");
+
+  await autoConfigureKnowledge({
+    cwd,
+    dbPath: opts.knowledgeDb,
+    corpusPath: opts.knowledgeCorpus,
+  });
 
   const run = await createPersistentRun(taskText, cwd, opts);
 

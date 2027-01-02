@@ -6,7 +6,13 @@
  */
 
 export { resolveOverlay, hasOverlay } from "./resolve-overlay.mjs";
-export { retrieveForDispatch, configureKnowledge, isKnowledgeConfigured } from "./retrieve-for-dispatch.mjs";
+export {
+  retrieveForDispatch,
+  configureKnowledge,
+  resetKnowledgeConfiguration,
+  isKnowledgeConfigured,
+  autoConfigureKnowledge,
+} from "./retrieve-for-dispatch.mjs";
 export { attachBundleToPacket, hasKnowledge, getKnowledgeStatus } from "./attach-bundle-to-packet.mjs";
 export { provenanceFromChunk, attachProvenance, reconcileEvidenceWithBundle } from "./attach-bundle-to-evidence.mjs";
 export { applyFallbackPolicy } from "./fallback-policy.mjs";

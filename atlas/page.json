@@ -73,116 +73,54 @@
   ],
   "changes": {
     "fileCounts": {
-      "added": 10,
+      "added": 4,
       "assigned": 0,
-      "changed": 79,
+      "changed": 15,
       "moved": 0,
-      "parts": 8,
+      "parts": 4,
       "removed": 0,
       "unassigned": 0
     },
     "items": [
       {
         "kind": "door",
-        "sentence": "CI's push trigger now also names `eslint.config.js`, `main`, `site/**` and `tsconfig.json` and no longer names `site/astro.config.mjs`, `site/package-lock.json` and `site/package.json`.",
-        "subjects": [
-          ".github/workflows/ci.yml"
-        ]
-      },
-      {
-        "kind": "door",
-        "sentence": "CI now also runs site/astro.config.mjs, site/src/, test/cli-args.test.mjs and 5 more.",
+        "sentence": "CI now also runs test/hook-boundaries.test.mjs, test/knowledge-wiring-fallback.test.mjs, test/run-intervention-sync.test.mjs and 1 more.",
         "subjects": [
           ".github/workflows/ci.yml",
-          "site/astro.config.mjs",
-          "site/src/",
-          "test/cli-args.test.mjs",
-          "test/hook-utils.test.mjs",
-          "test/swarm-cmd.test.mjs",
-          "tools/conformance-dataset/test_certify_ship_stamp.py",
-          "tools/conformance-dataset/test_empty_write_gate.py",
-          "tools/conformance-dataset/test_ood_floor_gate.mjs"
+          "test/hook-boundaries.test.mjs",
+          "test/knowledge-wiring-fallback.test.mjs",
+          "test/run-intervention-sync.test.mjs",
+          "test/session-writers.test.mjs"
         ]
       },
       {
         "kind": "door",
-        "sentence": "CI now also checks bin/, src/ and test/.",
+        "sentence": "Release now also runs test/hook-boundaries.test.mjs, test/knowledge-wiring-fallback.test.mjs, test/run-intervention-sync.test.mjs and 1 more.",
         "subjects": [
-          ".github/workflows/ci.yml",
-          "bin/",
-          "src/",
-          "test/"
+          ".github/workflows/release.yml",
+          "test/hook-boundaries.test.mjs",
+          "test/knowledge-wiring-fallback.test.mjs",
+          "test/run-intervention-sync.test.mjs",
+          "test/session-writers.test.mjs"
         ]
       },
       {
-        "kind": "door",
-        "sentence": "And 2 more changes to doors.",
-        "subjects": []
-      },
-      {
         "kind": "landing",
-        "sentence": ".claude/hooks*.warned is now written by src/hook-utils.mjs.",
+        "sentence": ".claude/hooks/session-state.json.lock is now written by src/hook-utils.mjs.",
         "subjects": [
-          ".claude/hooks*.warned",
+          ".claude/hooks/session-state.json.lock",
           "src/hook-utils.mjs"
         ]
-      },
-      {
-        "kind": "landing",
-        "sentence": ".claude/hooks/session-state.json is now written by src/hook-utils.mjs.",
-        "subjects": [
-          ".claude/hooks/session-state.json",
-          "src/hook-utils.mjs"
-        ]
-      },
-      {
-        "kind": "landing",
-        "sentence": ".claude/ is now also read by eslint.config.js.",
-        "subjects": [
-          ".claude/",
-          "eslint.config.js"
-        ]
-      },
-      {
-        "kind": "landing",
-        "sentence": "And 18 more new writers and readers of places.",
-        "subjects": []
-      },
-      {
-        "kind": "sequence",
-        "sentence": "In src/specialist-cmd.mjs, `specialistCommand` gained a step, `parseCliArgs`, before `loadRegistry`.",
-        "subjects": [
-          "src/specialist-cmd.mjs"
-        ]
-      },
-      {
-        "kind": "sequence",
-        "sentence": "In src/specialist-cmd.mjs, `specialistCommand` gained a step, `validateBackendUrl`, before `saveRegistry`.",
-        "subjects": [
-          "src/specialist-cmd.mjs"
-        ]
-      },
-      {
-        "kind": "sequence",
-        "sentence": "In src/specialist-cmd.mjs, `specialistCommand` lost a step, `loadRegistry`.",
-        "subjects": [
-          "src/specialist-cmd.mjs"
-        ]
-      },
-      {
-        "kind": "sequence",
-        "sentence": "And 4 more changes to the order of work.",
-        "subjects": []
       },
       {
         "kind": "counts",
-        "sentence": "10 files added and 79 changed content, across 8 parts.",
+        "sentence": "4 files added and 15 changed content, across 4 parts.",
         "subjects": []
       }
     ],
     "since": {
-      "commit": "b41c45e53bc219aaa945f6d25b48beffe1ea7ffa",
-      "generatedAt": "2026-12-29T19:18:48.315Z"
+      "commit": "1216949cbe6bfcad3888b6b8ccb969ff45689192",
+      "generatedAt": "2026-12-30T00:43:04.744Z"
     },
     "unchanged": false
   },
@@ -191,9 +129,9 @@
     "Window: 180 days; a pair counts from 3 shared commits, since 0 source files reach 10 revisions; the floor rises to 10 when 25 do."
   ],
   "changesTogetherWithTests": 0,
-  "commit": "1216949cbe6bfcad3888b6b8ccb969ff45689192",
+  "commit": "7edc4c86f68896d1a255b4434187e2a45c6afc30",
   "defaultBranch": "main",
-  "derived": "15 parts, mostly JavaScript (182 files), Python (30), TypeScript (3), Astro (2), CSS (2) and HTML (2). Work enters through 5 doors; the busiest is CI, which reaches 5 parts. It publishes to npm. It deploys a site to GitHub Pages. People run roleos.",
+  "derived": "15 parts, mostly JavaScript (186 files), Python (30), TypeScript (3), Astro (2), CSS (2) and HTML (2). Work enters through 5 doors; the busiest is CI, which reaches 5 parts. It publishes to npm. It deploys a site to GitHub Pages. People run roleos.",
   "doors": [
     {
       "checks": [
@@ -227,7 +165,7 @@
         {
           "boundary": "test",
           "depth": 0,
-          "files": 82
+          "files": 86
         },
         {
           "boundary": "tools",
@@ -269,6 +207,7 @@
         "test/escalation.test.mjs",
         "test/evidence.test.mjs",
         "test/fuzz.test.js",
+        "test/hook-boundaries.test.mjs",
         "test/hook-utils.test.mjs",
         "test/hooks.test.mjs",
         "test/jury.test.mjs",
@@ -276,6 +215,7 @@
         "test/knowledge-integration.test.mjs",
         "test/knowledge-mission.test.mjs",
         "test/knowledge-prompt.test.mjs",
+        "test/knowledge-wiring-fallback.test.mjs",
         "test/knowledge.test.mjs",
         "test/learned-selection.test.mjs",
         "test/live-tool-contracts.test.mjs",
@@ -296,8 +236,10 @@
         "test/review-ui-a11y.test.mjs",
         "test/route.test.mjs",
         "test/run-cmd.test.mjs",
+        "test/run-intervention-sync.test.mjs",
         "test/run-trials.test.mjs",
         "test/run.test.mjs",
+        "test/session-writers.test.mjs",
         "test/session.test.mjs",
         "test/site-a11y.test.mjs",
         "test/specialist-budget-consult.test.mjs",
@@ -326,8 +268,8 @@
         "test/verify-claims.test.mjs",
         "test/version.test.mjs"
       ],
-      "runsCount": 89,
-      "runsMore": 87,
+      "runsCount": 93,
+      "runsMore": 91,
       "sends": [
         "uploads coverage to Codecov"
       ],
@@ -337,7 +279,7 @@
         "on a push to main touching 14 paths",
         "or by hand"
       ],
-      "untracked": ".claude/calibration and .claude/hooks/session-state.json, which are not tracked"
+      "untracked": ".claude/calibration, .claude/hooks/session-state.json and .claude/hooks/session-state.json.lock, which are not tracked"
     },
     {
       "checks": [
@@ -366,7 +308,7 @@
         {
           "boundary": "test",
           "depth": 0,
-          "files": 82
+          "files": 86
         }
       ],
       "runs": [
@@ -397,6 +339,7 @@
         "test/escalation.test.mjs",
         "test/evidence.test.mjs",
         "test/fuzz.test.js",
+        "test/hook-boundaries.test.mjs",
         "test/hook-utils.test.mjs",
         "test/hooks.test.mjs",
         "test/jury.test.mjs",
@@ -404,6 +347,7 @@
         "test/knowledge-integration.test.mjs",
         "test/knowledge-mission.test.mjs",
         "test/knowledge-prompt.test.mjs",
+        "test/knowledge-wiring-fallback.test.mjs",
         "test/knowledge.test.mjs",
         "test/learned-selection.test.mjs",
         "test/live-tool-contracts.test.mjs",
@@ -424,8 +368,10 @@
         "test/review-ui-a11y.test.mjs",
         "test/route.test.mjs",
         "test/run-cmd.test.mjs",
+        "test/run-intervention-sync.test.mjs",
         "test/run-trials.test.mjs",
         "test/run.test.mjs",
+        "test/session-writers.test.mjs",
         "test/session.test.mjs",
         "test/site-a11y.test.mjs",
         "test/specialist-budget-consult.test.mjs",
@@ -454,8 +400,8 @@
         "test/verify-claims.test.mjs",
         "test/version.test.mjs"
       ],
-      "runsCount": 83,
-      "runsMore": 80,
+      "runsCount": 87,
+      "runsMore": 84,
       "sends": [
         "publishes to npm on a release event"
       ],
@@ -464,7 +410,7 @@
         "when a release is published",
         "or by hand"
       ],
-      "untracked": ".claude/calibration and .claude/hooks/session-state.json, which are not tracked"
+      "untracked": ".claude/calibration, .claude/hooks/session-state.json and .claude/hooks/session-state.json.lock, which are not tracked"
     },
     {
       "checks": [],
@@ -550,7 +496,7 @@
       "sends": [],
       "stages": [],
       "triggers": [],
-      "untracked": ".claude/calibration and .claude/hooks/session-state.json, which are not tracked"
+      "untracked": ".claude/calibration, .claude/hooks/session-state.json and .claude/hooks/session-state.json.lock, which are not tracked"
     }
   ],
   "duplicates": [],
@@ -635,16 +581,16 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-30T00:43:04.744Z",
+  "generatedAt": "2027-01-02T00:21:22.706Z",
   "limits": [
-    "3 imports could not be resolved: `test/knowledge-integration.test.mjs` imports a path built at run time, 3 times.",
-    "17 writes and 18 reads use paths built at run time and are not named here.",
-    "5 writes go to places this repository does not track, so they are not listed as generated.",
-    "54 writes and 111 reads go to a path their caller passes, not to this repository.",
+    "4 imports could not be resolved: `src/knowledge/retrieve-for-dispatch.mjs` imports a path built at run time; `test/knowledge-integration.test.mjs` imports a path built at run time, 3 times.",
+    "18 writes and 19 reads use paths built at run time and are not named here.",
+    "6 writes go to places this repository does not track, so they are not listed as generated.",
+    "57 writes and 111 reads go to a path their caller passes, not to this repository.",
     "21 writes and 73 reads go to the directory the command is run in, not to this repository.",
-    "20 writes and 29 reads go to the directory the command is run in or a path their caller passes, not to this repository.",
+    "18 writes and 29 reads go to the directory the command is run in or a path their caller passes, not to this repository.",
     "8 writes and 1 read go to a temporary directory, not to this repository.",
-    "13 commands are built at run time and not followed, 5 of them in tests.",
+    "15 commands are built at run time and not followed, 7 of them in tests.",
     "Statistics confidence is low: fewer than 25 source files reach 10 revisions in the window."
   ],
   "mainDoor": ".github/workflows/ci.yml",
@@ -696,15 +642,15 @@
   ],
   "summary": null,
   "summaryFrom": null,
-  "testFiles": 87,
+  "testFiles": 91,
   "testedBy": {
-    "bin": 15,
+    "bin": 16,
     "dossier": 0,
-    "src": 79,
+    "src": 83,
     "tools": 5
   },
   "testedCodeParts": 4,
-  "unnamedWrites": 17,
+  "unnamedWrites": 18,
   "unread": [],
   "unreadFiles": 0,
   "unreadNote": [],

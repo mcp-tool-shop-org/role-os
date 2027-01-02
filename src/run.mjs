@@ -21,7 +21,7 @@ import { ROLE_CATALOG } from "./route.mjs";
 import { ROLE_ARTIFACT_CONTRACTS, getHandoffContract } from "./artifacts.mjs";
 import { buildSwarmSteps, buildDynamicSteps, runCompletionGates, runCompletionGatesAsync } from "./mission-run.mjs";
 import { isValidStepTransition } from "./state-machine.mjs";
-import { retrieveForDispatch, isKnowledgeConfigured } from "./knowledge/index.mjs";
+import { retrieveForDispatch, isKnowledgeConfigured, autoConfigureKnowledge } from "./knowledge/index.mjs";
 import { readOutcomes, recordRunOutcome } from "./calibration.mjs";
 import { atomicWriteFile } from "./fs-utils.mjs";
 import { syncActiveRole } from "./hooks.mjs";
@@ -172,24 +172,40 @@ export async function createPersistentRun(taskDescription, cwd, opts = {}) {
 
   const id = `run-${Date.now()}-${++_counter}`;
 
-  // Knowledge retrieval — automatic when corpus is configured
+  // Auto-configure knowledge if a corpus DB/fixture is present via opts, env, or .claude/knowledge/
+  if (!isKnowledgeConfigured()) {
+    await autoConfigureKnowledge({
+      cwd,
+      dbPath: opts.knowledgeDb,
+      corpusPath: opts.knowledgeCorpus,
+      corePath: opts.knowledgeCore,
+      coreModule: opts.knowledgeCoreModule,
+    });
+  }
+
+  // Knowledge retrieval — per distinct specialist role so step 0's bundle is never broadcast to other roles
   let knowledge = null;
   if (isKnowledgeConfigured()) {
-    // Retrieve for the primary role in the chain (first step's role)
-    const primaryRole = steps[0]?.role;
-    if (primaryRole) {
-      try {
-        const roleId = primaryRole.toLowerCase().replace(/\s+/g, "-");
-        const result = await retrieveForDispatch({
-          roleId,
-          taskText: taskDescription.trim(),
-        });
-        knowledge = { retrieval_bundle: result.bundle, status: result.status };
-      } catch (_e) {
-        // Retrieval failure is non-fatal — run proceeds without knowledge
-        knowledge = null;
+    const byRoleId = new Map();
+    for (const step of steps) {
+      if (!step?.role) continue;
+      const roleId = step.role.toLowerCase().replace(/\s+/g, "-");
+      if (!byRoleId.has(roleId)) {
+        try {
+          const result = await retrieveForDispatch({
+            roleId,
+            taskText: taskDescription.trim(),
+            packetContextSummary: step.produces ? `Step artifact: ${step.produces}` : undefined,
+          });
+          byRoleId.set(roleId, { retrieval_bundle: result.bundle, status: result.status });
+        } catch (_e) {
+          // Retrieval failure is non-fatal — step proceeds without knowledge
+          byRoleId.set(roleId, null);
+        }
       }
+      step.knowledge = byRoleId.get(roleId) ?? null;
     }
+    knowledge = steps[0]?.knowledge ?? null;
   }
 
   const run = {
@@ -1011,6 +1027,11 @@ export function generateReport(run) {
       status: s.status,
       hasArtifact: !!s.artifact,
       note: s.note,
+      knowledge: s.knowledge ? {
+        status: s.knowledge.status,
+        role_id: s.knowledge.retrieval_bundle?.role_id ?? null,
+        selected_count: s.knowledge.retrieval_bundle?.selected?.length ?? 0,
+      } : null,
     })),
     artifactsProduced: artifacts.length,
     artifactChain: artifacts,
