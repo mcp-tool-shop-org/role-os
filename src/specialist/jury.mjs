@@ -542,6 +542,226 @@ export function bestSingle(critics, items) {
 }
 
 /**
+ * Pre-indexed dense numeric workspace for fast weighted/incremental greedy selection
+ * across repeated bootstrap bags without rebuilding Maps or string score lookups (8b4bd614).
+ */
+function buildSelectionIndex(orderedCritics, items) {
+  const C = orderedCritics.length;
+  const M = items.length;
+  const truthArr = new Int8Array(M);
+  for (let k = 0; k < M; k++) {
+    truthArr[k] = items[k].truth === 1 ? 1 : 0;
+  }
+  const scoresMat = new Float64Array(C * M);
+  const decisionsMat = new Int8Array(C * M);
+  const thresholds = new Float64Array(C);
+  for (let c = 0; c < C; c++) {
+    const critic = orderedCritics[c];
+    thresholds[c] = critic.threshold;
+    const base = c * M;
+    const rawScores = critic.scores;
+    for (let k = 0; k < M; k++) {
+      const id = items[k].id;
+      const v = rawScores && Object.prototype.hasOwnProperty.call(rawScores, id) ? rawScores[id] : undefined;
+      if (typeof v === "number" && Number.isFinite(v)) {
+        scoresMat[base + k] = v;
+        decisionsMat[base + k] = v === critic.threshold ? -1 : (v > critic.threshold ? 1 : 0);
+      } else {
+        scoresMat[base + k] = Number.NaN;
+        decisionsMat[base + k] = -1;
+      }
+    }
+  }
+  return { C, M, truthArr, scoresMat, decisionsMat, thresholds };
+}
+
+/**
+ * Incremental greedy forward selection over pre-indexed dense arrays with per-item
+ * multiplicity weights (`itemMult`). Avoids cloning Maps and recomputing full panel
+ * sums per candidate on every slot (8b4bd614).
+ */
+function greedySelectIndexed(orderedCritics, selIndex, itemMult, maxSize) {
+  const { C, M, truthArr, scoresMat, decisionsMat, thresholds } = selIndex;
+  if (C === 0 || M === 0 || !Number.isInteger(maxSize) || maxSize < 1) {
+    return { members: [], accuracy: null };
+  }
+
+  // Collect active items (multiplicity > 0) for compact inner loops
+  let activeCount = 0;
+  for (let k = 0; k < M; k++) {
+    if (itemMult[k] > 0) activeCount++;
+  }
+  if (activeCount === 0) return { members: [], accuracy: null };
+
+  const activeIdx = new Int32Array(activeCount);
+  const activeMult = new Int32Array(activeCount);
+  const activeTruth = new Int8Array(activeCount);
+  let pos = 0;
+  for (let k = 0; k < M; k++) {
+    const mult = itemMult[k];
+    if (mult > 0) {
+      activeIdx[pos] = k;
+      activeMult[pos] = mult;
+      activeTruth[pos] = truthArr[k];
+      pos++;
+    }
+  }
+
+  // 1. Fit all critics on active weighted items + pick bestSingle in one pass
+  const centeredMat = new Float64Array(C * activeCount);
+  const hasVoteMat = new Uint8Array(C * activeCount);
+  let bestIdx = -1;
+  let bestCorrect = 0;
+  let bestScored = 0;
+
+  for (let c = 0; c < C; c++) {
+    const sBase = c * M;
+    const cBase = c * activeCount;
+    const thr = thresholds[c];
+
+    let sum = 0;
+    let totalW = 0;
+    let singleCorrect = 0;
+    let singleScored = 0;
+
+    for (let a = 0; a < activeCount; a++) {
+      const k = activeIdx[a];
+      const mult = activeMult[a];
+      const v = scoresMat[sBase + k];
+      if (!Number.isNaN(v)) {
+        sum += v * mult;
+        totalW += mult;
+        const dec = decisionsMat[sBase + k];
+        if (dec !== -1) {
+          singleScored += mult;
+          if (dec === activeTruth[a]) singleCorrect += mult;
+        }
+      }
+    }
+
+    if (singleScored > 0) {
+      if (
+        bestIdx === -1 ||
+        singleCorrect * bestScored > bestCorrect * singleScored
+      ) {
+        bestIdx = c;
+        bestCorrect = singleCorrect;
+        bestScored = singleScored;
+      }
+    }
+
+    if (totalW > 0) {
+      const mean = sum / totalW;
+      let ss = 0;
+      for (let a = 0; a < activeCount; a++) {
+        const k = activeIdx[a];
+        const v = scoresMat[sBase + k];
+        if (!Number.isNaN(v)) {
+          const d = v - mean;
+          ss += d * d * activeMult[a];
+        }
+      }
+      const sd = Math.sqrt(ss / totalW);
+      const useScale = sd > 0;
+      const zThr = useScale ? (thr - mean) / sd : 0;
+
+      for (let a = 0; a < activeCount; a++) {
+        const k = activeIdx[a];
+        const v = scoresMat[sBase + k];
+        if (Number.isNaN(v)) continue;
+        let z;
+        if (useScale) {
+          z = (v - mean) / sd - zThr;
+        } else {
+          z = v > thr ? 1 : (v < thr ? -1 : 0);
+        }
+        if (z !== 0) {
+          centeredMat[cBase + a] = z;
+          hasVoteMat[cBase + a] = 1;
+        }
+      }
+    }
+  }
+
+  if (bestIdx === -1) return { members: [], accuracy: null };
+
+  // 2. Initialize incremental panel accumulators from the best single critic
+  const slotCounts = new Int32Array(C);
+  slotCounts[bestIdx] = 1;
+  const curWsum = new Float64Array(activeCount);
+  const curW = new Int32Array(activeCount);
+  const bestBase = bestIdx * activeCount;
+  let curCorrect = 0;
+  let curScored = 0;
+  for (let a = 0; a < activeCount; a++) {
+    const hv = hasVoteMat[bestBase + a];
+    if (hv) {
+      const z = centeredMat[bestBase + a];
+      curWsum[a] = z;
+      curW[a] = 1;
+      curScored += activeMult[a];
+      if ((z > 0 ? 1 : 0) === activeTruth[a]) curCorrect += activeMult[a];
+    }
+  }
+
+  // 3. Greedy forward additions using O(activeCount) incremental updates per candidate
+  let slots = 1;
+  while (slots < maxSize && curScored > 0) {
+    let bestAddIdx = -1;
+    let bestAddCorrect = 0;
+    let bestAddScored = 0;
+
+    for (let c = 0; c < C; c++) {
+      const cBase = c * activeCount;
+      let trialCorrect = 0;
+      let trialScored = 0;
+      for (let a = 0; a < activeCount; a++) {
+        const w = curW[a] + hasVoteMat[cBase + a];
+        if (w === 0) continue;
+        const wsum = curWsum[a] + centeredMat[cBase + a];
+        const mean = wsum / w;
+        if (mean === 0) continue;
+        const mult = activeMult[a];
+        trialScored += mult;
+        if ((mean > 0 ? 1 : 0) === activeTruth[a]) trialCorrect += mult;
+      }
+      if (trialScored === 0) continue;
+      if (trialCorrect * curScored <= curCorrect * trialScored) continue;
+      if (
+        bestAddIdx === -1 ||
+        trialCorrect * bestAddScored > bestAddCorrect * trialScored
+      ) {
+        bestAddIdx = c;
+        bestAddCorrect = trialCorrect;
+        bestAddScored = trialScored;
+      }
+    }
+
+    if (bestAddIdx === -1) break;
+    slotCounts[bestAddIdx] += 1;
+    const addBase = bestAddIdx * activeCount;
+    for (let a = 0; a < activeCount; a++) {
+      if (hasVoteMat[addBase + a]) {
+        curWsum[a] += centeredMat[addBase + a];
+        curW[a] += 1;
+      }
+    }
+    curCorrect = bestAddCorrect;
+    curScored = bestAddScored;
+    slots += 1;
+  }
+
+  const members = [];
+  for (let c = 0; c < C; c++) {
+    if (slotCounts[c] > 0) members.push({ critic: orderedCritics[c].id, count: slotCounts[c] });
+  }
+  return {
+    members,
+    accuracy: curScored > 0 ? curCorrect / curScored : null,
+  };
+}
+
+/**
  * Greedy forward selection with replacement. Starts at the best single critic.
  * Adds the critic (a critic may be added again) that most raises panel accuracy.
  * Stops when no addition raises it, or when the slot count reaches maxSize.
@@ -549,68 +769,13 @@ export function bestSingle(critics, items) {
  */
 export function greedySelect(critics, items, { maxSize = DEFAULT_MAX_SIZE } = {}) {
   const ordered = byId(critics);
-  if (ordered.length === 0 || !Number.isInteger(maxSize) || maxSize < 1) {
+  if (ordered.length === 0 || items.length === 0 || !Number.isInteger(maxSize) || maxSize < 1) {
     return { members: [], accuracy: null };
   }
-  const fitted = fitAll(ordered, items);
-  const best = bestSingle(ordered, items);
-  if (!best) return { members: [], accuracy: null };
-
-  const counts = new Map([[best.id, 1]]);
-  let current = panelCounts(counts, fitted, items);
-  let slots = 1;
-  while (slots < maxSize) {
-    let bestAdd = null;
-    for (let i = 0; i < ordered.length; i++) {
-      const id = ordered[i].id;
-      const trial = new Map(counts);
-      trial.set(id, (trial.get(id) || 0) + 1);
-      const acc = panelCounts(trial, fitted, items);
-      if (!acc || !current) continue;
-      if (acc.correct * current.scored <= current.correct * acc.scored) continue;
-      if (
-        !bestAdd
-        || acc.correct * bestAdd.scored > bestAdd.correct * acc.scored
-        || (acc.correct * bestAdd.scored === bestAdd.correct * acc.scored && id < bestAdd.id)
-      ) {
-        bestAdd = { id, correct: acc.correct, scored: acc.scored };
-      }
-    }
-    if (!bestAdd) break;
-    counts.set(bestAdd.id, (counts.get(bestAdd.id) || 0) + 1);
-    current = { correct: bestAdd.correct, scored: bestAdd.scored };
-    slots += 1;
-  }
-
-  const members = [];
-  for (const [id, count] of counts) {
-    if (count > 0) members.push({ critic: id, count });
-  }
-  members.sort((a, b) => (a.critic < b.critic ? -1 : a.critic > b.critic ? 1 : 0));
-  return {
-    members,
-    accuracy: current ? current.correct / current.scored : null,
-  };
-}
-
-function resampleGroups(items, groupIds, rng) {
-  const by = new Map();
-  for (let i = 0; i < items.length; i++) {
-    const it = items[i];
-    let rows = by.get(it.group);
-    if (!rows) {
-      rows = [];
-      by.set(it.group, rows);
-    }
-    rows.push(it);
-  }
-  const n = groupIds.length;
-  const out = [];
-  for (let i = 0; i < n; i++) {
-    const rows = by.get(groupIds[Math.floor(rng() * n)]);
-    for (let k = 0; k < rows.length; k++) out.push(rows[k]);
-  }
-  return out;
+  const selIndex = buildSelectionIndex(ordered, items);
+  const ones = new Int32Array(items.length);
+  ones.fill(1);
+  return greedySelectIndexed(ordered, selIndex, ones, maxSize);
 }
 
 function lowerMedian(values) {
@@ -634,9 +799,39 @@ export function baggedSelect(critics, items, {
   const history = new Map();
   for (let i = 0; i < ordered.length; i++) history.set(ordered[i].id, []);
 
+  // Pre-build group->item-index lookup and dense numeric score matrix ONCE for all bags (8b4bd614)
+  const groupItemLists = [];
+  if (groupIds.length > 0) {
+    const byGroup = new Map();
+    for (let i = 0; i < items.length; i++) {
+      const g = items[i].group;
+      let list = byGroup.get(g);
+      if (!list) {
+        list = [];
+        byGroup.set(g, list);
+      }
+      list.push(i);
+    }
+    for (let g = 0; g < groupIds.length; g++) {
+      groupItemLists.push(Int32Array.from(byGroup.get(groupIds[g])));
+    }
+  }
+  const selIndex = ordered.length > 0 && items.length > 0 ? buildSelectionIndex(ordered, items) : null;
+  const itemMult = new Int32Array(items.length);
+  const nG = groupItemLists.length;
+
   for (let b = 0; b < bags; b++) {
-    const sample = groupIds.length === 0 ? [] : resampleGroups(items, groupIds, rng);
-    const selected = greedySelect(ordered, sample, { maxSize });
+    let selected;
+    if (nG === 0 || !selIndex) {
+      selected = { members: [], accuracy: null };
+    } else {
+      itemMult.fill(0);
+      for (let g = 0; g < nG; g++) {
+        const rows = groupItemLists[Math.floor(rng() * nG)];
+        for (let k = 0; k < rows.length; k++) itemMult[rows[k]] += 1;
+      }
+      selected = greedySelectIndexed(ordered, selIndex, itemMult, maxSize);
+    }
     const countOf = new Map();
     for (let i = 0; i < selected.members.length; i++) {
       countOf.set(selected.members[i].critic, selected.members[i].count);

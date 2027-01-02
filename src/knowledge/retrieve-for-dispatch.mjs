@@ -154,6 +154,18 @@ export async function autoConfigureKnowledge(opts = {}) {
 export async function retrieveForDispatch({ roleId, taskText, packetContextSummary, routeSignals: _routeSignals }) {
   const overlayResult = resolveOverlay(roleId);
   const overlay = overlayResult?.overlay ?? null;
+  const overlayPolicy = overlay
+    ? {
+        ...(Number.isInteger(overlay.retrieval_policy?.max_selected_chunks) &&
+        overlay.retrieval_policy.max_selected_chunks > 0
+          ? { max_selected_chunks: overlay.retrieval_policy.max_selected_chunks }
+          : {}),
+        ...(overlay.synthesis_policy && typeof overlay.synthesis_policy === "object"
+          ? { synthesis_policy: overlay.synthesis_policy }
+          : {}),
+      }
+    : null;
+  const hasOverlayPolicy = overlayPolicy && Object.keys(overlayPolicy).length > 0;
 
   // ── Live retrieval (Phase 2) ────────────────────────────────────
   if (_store && _retrieveFn) {
@@ -172,6 +184,7 @@ export async function retrieveForDispatch({ roleId, taskText, packetContextSumma
       bundle,
       status: deriveStatus(fallback, bundle),
       fallback,
+      ...(hasOverlayPolicy ? { overlay_policy: overlayPolicy } : {}),
     };
   }
 
@@ -183,6 +196,7 @@ export async function retrieveForDispatch({ roleId, taskText, packetContextSumma
     bundle,
     status: deriveStatus(fallback, bundle),
     fallback,
+    ...(hasOverlayPolicy ? { overlay_policy: overlayPolicy } : {}),
   };
 }
 

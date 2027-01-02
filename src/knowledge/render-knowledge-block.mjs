@@ -68,8 +68,16 @@ export function renderKnowledgeBlock(packetKnowledge) {
   // 1. Posture line
   sections.push(`## Retrieved Knowledge\n\nKnowledge status: **${status}**`);
 
-  // 2. Evidence excerpts
-  const evidenceBlock = renderEvidenceBlock(bundle.selected);
+  // 2. Evidence excerpts — honor overlay retrieval_policy.max_selected_chunks when provided (60e19758)
+  const rawMax =
+    packetKnowledge.overlay_policy?.max_selected_chunks ??
+    packetKnowledge.max_evidence_chunks ??
+    bundle.query?.max_selected_chunks;
+  const maxChunks =
+    typeof rawMax === "number" && Number.isInteger(rawMax) && rawMax > 0
+      ? rawMax
+      : MAX_EVIDENCE_CHUNKS;
+  const evidenceBlock = renderEvidenceBlock(bundle.selected, maxChunks);
   if (evidenceBlock) {
     sections.push(evidenceBlock);
   }
@@ -80,7 +88,13 @@ export function renderKnowledgeBlock(packetKnowledge) {
     sections.push(warningsBlock);
   }
 
-  // 4. Usage law
+  // 4. Overlay synthesis policy guidance (when attached from role overlay)
+  const synthesisBlock = renderSynthesisPolicyBlock(packetKnowledge.overlay_policy?.synthesis_policy);
+  if (synthesisBlock) {
+    sections.push(synthesisBlock);
+  }
+
+  // 5. Usage law
   const lawBlock = renderUsageLaw(status);
   if (lawBlock) {
     sections.push(lawBlock);
@@ -94,10 +108,10 @@ export function renderKnowledgeBlock(packetKnowledge) {
 /**
  * Render the top N evidence excerpts.
  */
-function renderEvidenceBlock(selected) {
+function renderEvidenceBlock(selected, maxChunks = MAX_EVIDENCE_CHUNKS) {
   if (!selected?.length) return null;
 
-  const top = selected.slice(0, MAX_EVIDENCE_CHUNKS);
+  const top = selected.slice(0, maxChunks);
   const lines = ["### Evidence"];
 
   for (let i = 0; i < top.length; i++) {
@@ -154,6 +168,27 @@ function formatWarning(warning) {
     default:
       return warning.message;
   }
+}
+
+// ── Synthesis Policy Renderer ───────────────────────────────────────
+
+function renderSynthesisPolicyBlock(policy) {
+  if (!policy || typeof policy !== "object") return null;
+  const lines = [];
+  if (Array.isArray(policy.prioritize) && policy.prioritize.length > 0) {
+    lines.push(`- Prioritize: ${policy.prioritize.join(", ")}`);
+  }
+  if (Array.isArray(policy.avoid) && policy.avoid.length > 0) {
+    lines.push(`- Avoid: ${policy.avoid.join(", ")}`);
+  }
+  if (Array.isArray(policy.required_evidence_kinds) && policy.required_evidence_kinds.length > 0) {
+    lines.push(`- Required evidence kinds: ${policy.required_evidence_kinds.join(", ")}`);
+  }
+  if (typeof policy.citation_style === "string" && policy.citation_style.trim()) {
+    lines.push(`- Citation style: ${policy.citation_style.trim()}`);
+  }
+  if (lines.length === 0) return null;
+  return ["### Synthesis Guidance", ...lines].join("\n");
 }
 
 // ── Usage Law Renderer ──────────────────────────────────────────────

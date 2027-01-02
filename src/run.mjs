@@ -197,7 +197,11 @@ export async function createPersistentRun(taskDescription, cwd, opts = {}) {
             taskText: taskDescription.trim(),
             packetContextSummary: step.produces ? `Step artifact: ${step.produces}` : undefined,
           });
-          byRoleId.set(roleId, { retrieval_bundle: result.bundle, status: result.status });
+          byRoleId.set(roleId, {
+            retrieval_bundle: result.bundle,
+            status: result.status,
+            ...(result.overlay_policy ? { overlay_policy: result.overlay_policy } : {}),
+          });
         } catch (_e) {
           // Retrieval failure is non-fatal — step proceeds without knowledge
           byRoleId.set(roleId, null);

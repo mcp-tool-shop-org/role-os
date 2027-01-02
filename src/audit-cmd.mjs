@@ -339,25 +339,47 @@ function extractLineNumber(text) {
   return m ? Number(m[1]) : null;
 }
 
-function expandCitedPath(cwd, cited) {
+function expandCitedPath(cwd, cited, dirListingCache) {
   const rel = cited.replace(/\\/g, "/");
   if (!/[*?]/.test(rel)) return [rel];
   const slash = rel.lastIndexOf("/");
   const dir = slash >= 0 ? rel.slice(0, slash) : ".";
   const pat = slash >= 0 ? rel.slice(slash + 1) : rel;
   const absDir = join(cwd, dir);
-  if (!existsSync(absDir)) return [];
-  let names = [];
-  try { names = readdirSync(absDir); } catch { return []; }
+  let names;
+  if (dirListingCache && dirListingCache.has(absDir)) {
+    names = dirListingCache.get(absDir);
+  } else {
+    if (!existsSync(absDir)) {
+      names = null;
+    } else {
+      try { names = readdirSync(absDir); } catch { names = null; }
+    }
+    if (dirListingCache) dirListingCache.set(absDir, names);
+  }
+  if (!names) return [];
   const re = new RegExp(
     "^" + pat.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".") + "$",
   );
   return names.filter(n => re.test(n)).map(n => (dir === "." ? n : `${dir}/${n}`));
 }
 
-function sourceHasSymbol(src, symbol) {
+function compileSymbolRegex(symbol, symbolRegexCache) {
+  if (symbolRegexCache && symbolRegexCache.has(symbol)) {
+    return symbolRegexCache.get(symbol);
+  }
   const escaped = symbol.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`(?:^|[^A-Za-z0-9_])${escaped}(?:[^A-Za-z0-9_]|$)`).test(src);
+  const re = new RegExp(`(?:^|[^A-Za-z0-9_])${escaped}(?:[^A-Za-z0-9_]|$)`);
+  if (symbolRegexCache) symbolRegexCache.set(symbol, re);
+  return re;
+}
+
+function countTextLines(src) {
+  let count = 1;
+  for (let i = 0; i < src.length; i++) {
+    if (src.charCodeAt(i) === 10) count++;
+  }
+  return count;
 }
 
 function parcelDeclaresNoFindings(text) {
@@ -484,9 +506,17 @@ export function evaluateAuditVerify(cwd) {
     pushCheck(checks, true, `${parcelFiles.length} parcel report(s) found`);
   }
 
+  const reportCache = new Map();
+  const readReportOnce = (name) => {
+    if (reportCache.has(name)) return reportCache.get(name);
+    const got = readOptionalFile(cwd, name);
+    reportCache.set(name, got);
+    return got;
+  };
+
   for (const c of components) {
     const expected = `AUDIT-PARCEL-${c.id}.md`;
-    const got = readOptionalFile(cwd, expected);
+    const got = readReportOnce(expected);
     if (got.missing) {
       pushCheck(checks, false, `Missing parcel for component '${c.id}': ${expected}`);
     } else if (got.empty || got.unreadable) {
@@ -495,7 +525,7 @@ export function evaluateAuditVerify(cwd) {
   }
 
   for (const name of extraReports) {
-    const got = readOptionalFile(cwd, name);
+    const got = readReportOnce(name);
     if (got.empty || got.unreadable) {
       pushCheck(checks, false, `Empty audit output: ${name}`);
     }
@@ -511,7 +541,7 @@ export function evaluateAuditVerify(cwd) {
   let hollowParcels = 0;
   let declaredEmpty = 0;
   for (const name of reportFiles) {
-    const got = readOptionalFile(cwd, name);
+    const got = readReportOnce(name);
     if (got.missing || got.empty) continue;
     const parsed = parseAuditParcelFindings(got.text);
     if (parsed.length === 0) {
@@ -536,40 +566,78 @@ export function evaluateAuditVerify(cwd) {
     pushCheck(checks, false, `${checkable.length} finding(s) have no file citations — cannot re-verify against current code`);
   }
 
+  // Per-verification caches eliminate repeated disk reads, wildcard directory scans,
+  // line splits, and symbol regex recompilations across findings (07a12cab).
+  const dirListingCache = new Map();
+  const expandedPathCache = new Map();
+  const fileBodyCache = new Map();
+  const symbolRegexCache = new Map();
+  const symbolMatchCache = new Map();
+
+  const getExpandedPaths = (cited) => {
+    if (expandedPathCache.has(cited)) return expandedPathCache.get(cited);
+    const resolved = expandCitedPath(cwd, cited, dirListingCache);
+    expandedPathCache.set(cited, resolved);
+    return resolved;
+  };
+
+  const getFileBody = (rel) => {
+    if (fileBodyCache.has(rel)) return fileBodyCache.get(rel);
+    const abs = join(cwd, rel);
+    let entry;
+    if (!existsSync(abs)) {
+      entry = { status: "missing" };
+    } else {
+      try {
+        const src = readFileSync(abs, "utf-8");
+        entry = { status: "ok", rel, src, lineCount: countTextLines(src) };
+      } catch {
+        entry = { status: "unreadable" };
+      }
+    }
+    fileBodyCache.set(rel, entry);
+    return entry;
+  };
+
+  const fileHasSymbol = (body, sym) => {
+    const key = `${body.rel}\0${sym}`;
+    if (symbolMatchCache.has(key)) return symbolMatchCache.get(key);
+    const hit = compileSymbolRegex(sym, symbolRegexCache).test(body.src);
+    symbolMatchCache.set(key, hit);
+    return hit;
+  };
+
   let verifiedCount = 0;
   for (const f of withFiles) {
     const reasons = [];
     const bodies = [];
     for (const cited of f.files) {
-      const resolved = expandCitedPath(cwd, cited);
+      const resolved = getExpandedPaths(cited);
       if (resolved.length === 0) {
         reasons.push(`cited path missing: ${cited}`);
         continue;
       }
       for (const rel of resolved) {
-        const abs = join(cwd, rel);
-        if (!existsSync(abs)) {
+        const cached = getFileBody(rel);
+        if (cached.status === "missing") {
           reasons.push(`cited path missing: ${rel}`);
           continue;
         }
-        let src = "";
-        try {
-          src = readFileSync(abs, "utf-8");
-        } catch {
+        if (cached.status === "unreadable") {
           reasons.push(`cited path unreadable: ${rel}`);
           continue;
         }
-        bodies.push({ rel, src });
+        bodies.push(cached);
       }
     }
     if (bodies.length === 0 && reasons.length === 0) {
       reasons.push("cited paths missing");
     } else if (bodies.length > 0) {
-      if (f.line && !bodies.some(b => b.src.split(/\r?\n/).length >= f.line)) {
+      if (f.line && !bodies.some(b => b.lineCount >= f.line)) {
         reasons.push(`cited line ${f.line} past end of ${bodies.map(b => b.rel).join(", ")}`);
       }
       for (const sym of f.symbols) {
-        if (!bodies.some(b => sourceHasSymbol(b.src, sym))) {
+        if (!bodies.some(b => fileHasSymbol(b, sym))) {
           reasons.push(`stale: \`${sym}\` not found in ${bodies.map(b => b.rel).join(", ")}`);
         }
       }

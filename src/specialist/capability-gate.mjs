@@ -412,9 +412,42 @@ function parseRawPath(rawPath) {
  * @param {string} [baseDir]
  * @returns {{ path: string | null, loop?: boolean }}
  */
+/**
+ * Scoped per-evaluation path canonicalization cache (8905b80a).
+ * Created for the duration of a single `checkControlFileProtection` / `capabilityGate`
+ * call and torn down in `finally`, so static protected control paths (24) and state-key
+ * directories (4) are canonicalized once per PreToolUse call instead of once per shell
+ * token — with zero cross-call staleness when symlinks or env vars change between calls.
+ *
+ * @type {{ controlCandidates: Map<string, string[]>, canonicalPaths: Map<string, { path: string | null, loop?: boolean }>, stateKeyTargets: { files: string[], dirs: string[] } | null } | null}
+ */
+let _activeEvalCache = null;
+
+function withEvalCache(fn) {
+  if (_activeEvalCache) return fn();
+  const cache = {
+    controlCandidates: new Map(),
+    canonicalPaths: new Map(),
+    stateKeyTargets: null,
+  };
+  _activeEvalCache = cache;
+  try {
+    return fn();
+  } finally {
+    _activeEvalCache = null;
+  }
+}
+
 export function resolveCanonicalPath(targetPath, baseDir = process.cwd()) {
   if (typeof targetPath !== "string" || !targetPath || targetPath.includes("\0")) {
     return { path: null };
+  }
+
+  const cache = _activeEvalCache;
+  const cacheKey = cache ? `${baseDir || ""}\0${targetPath}` : "";
+  if (cache) {
+    const hit = cache.canonicalPaths.get(cacheKey);
+    if (hit !== undefined) return hit;
   }
 
   const expandedTarget = expandTilde(targetPath);
@@ -508,16 +541,23 @@ export function resolveCanonicalPath(targetPath, baseDir = process.cwd()) {
   }
 
   const finalPath = tail.length > 0 ? join(current, ...tail) : current;
-  return { path: finalPath };
+  const result = { path: finalPath };
+  if (cache) cache.canonicalPaths.set(cacheKey, result);
+  return result;
 }
 
 function controlPathCandidates(cwd, rel) {
+  const cache = _activeEvalCache;
+  const key = cache ? `${cwd}\0${rel}` : "";
+  if (cache) {
+    const hit = cache.controlCandidates.get(key);
+    if (hit !== undefined) return hit;
+  }
   const lexical = resolve(cwd, rel);
   const canon = resolveCanonicalPath(rel, cwd).path;
-  if (canon && !samePath(canon, lexical)) {
-    return [lexical, canon];
-  }
-  return [lexical];
+  const res = canon && !samePath(canon, lexical) ? [lexical, canon] : [lexical];
+  if (cache) cache.controlCandidates.set(key, res);
+  return res;
 }
 
 // ── HMAC state-key path protection ───────────────────────────────────────────
@@ -529,6 +569,10 @@ function controlPathCandidates(cwd, rel) {
  * @returns {{ files: string[], dirs: string[] }}
  */
 export function getStateKeyTargets() {
+  const cache = _activeEvalCache;
+  if (cache && cache.stateKeyTargets) {
+    return cache.stateKeyTargets;
+  }
   const files = new Set();
   const dirs = new Set();
 
@@ -568,7 +612,9 @@ export function getStateKeyTargets() {
     // ignore tmpdir failure
   }
 
-  return { files: [...files], dirs: [...dirs] };
+  const result = { files: [...files], dirs: [...dirs] };
+  if (cache) cache.stateKeyTargets = result;
+  return result;
 }
 
 function isRoleOsKeysSegment(seg) {
@@ -4276,56 +4322,58 @@ function checkStateKeyAccess(cwd, toolName, call) {
  * @returns {{ denied: boolean, action?: string, target?: string, reason?: string }}
  */
 export function checkControlFileProtection(cwd, toolName, toolInput) {
-  try {
-    const call = toolInput && typeof toolInput === "object" ? toolInput : {};
+  return withEvalCache(() => {
+    try {
+      const call = toolInput && typeof toolInput === "object" ? toolInput : {};
 
-    // 1. Block ANY read/write/glob/grep/bash access to the out-of-repo HMAC state-key file/dir.
-    const stateKeyHit = checkStateKeyAccess(cwd, toolName, call);
-    if (stateKeyHit) {
+      // 1. Block ANY read/write/glob/grep/bash access to the out-of-repo HMAC state-key file/dir.
+      const stateKeyHit = checkStateKeyAccess(cwd, toolName, call);
+      if (stateKeyHit) {
+        return {
+          denied: true,
+          action: "state-key:access",
+          target: stateKeyHit,
+          reason:
+            `Role OS control-file protection: accessing session-state HMAC key path "${stateKeyHit}" is forbidden. ` +
+            `Agents cannot read, copy, or modify the session-state signing key.`,
+        };
+      }
+
+      // 2. Fast-path allow non-state-key Read/Glob/Grep calls.
+      if (toolName === "Read" || toolName === "Glob" || toolName === "Grep") {
+        return { denied: false };
+      }
+
+      // 3. Block Write/Edit/NotebookEdit/Bash mutations targeting Role OS control files/dirs.
+      const target = targetsControlFileWrite(cwd, toolName, call);
+      if (!target) return { denied: false };
+      if (target === CAPABILITIES_FILE) {
+        return {
+          denied: true,
+          action: "capabilities:write",
+          target,
+          reason:
+            `Role OS control-file protection: modifying "${CAPABILITIES_FILE}" is forbidden. ` +
+            `Agents cannot self-grant capabilities; the director must edit ${CAPABILITIES_FILE} manually.`,
+        };
+      }
       return {
         denied: true,
-        action: "state-key:access",
-        target: stateKeyHit,
-        reason:
-          `Role OS control-file protection: accessing session-state HMAC key path "${stateKeyHit}" is forbidden. ` +
-          `Agents cannot read, copy, or modify the session-state signing key.`,
-      };
-    }
-
-    // 2. Fast-path allow non-state-key Read/Glob/Grep calls.
-    if (toolName === "Read" || toolName === "Glob" || toolName === "Grep") {
-      return { denied: false };
-    }
-
-    // 3. Block Write/Edit/NotebookEdit/Bash mutations targeting Role OS control files/dirs.
-    const target = targetsControlFileWrite(cwd, toolName, call);
-    if (!target) return { denied: false };
-    if (target === CAPABILITIES_FILE) {
-      return {
-        denied: true,
-        action: "capabilities:write",
+        action: "control-file:write",
         target,
         reason:
-          `Role OS control-file protection: modifying "${CAPABILITIES_FILE}" is forbidden. ` +
-          `Agents cannot self-grant capabilities; the director must edit ${CAPABILITIES_FILE} manually.`,
+          `Role OS control-file protection: modifying protected Role OS control path "${target}" is forbidden. ` +
+          `Agents cannot tamper with hooks, settings, or session state; the director must update Role OS control files manually.`,
+      };
+    } catch (err) {
+      return {
+        denied: true,
+        action: "control-file:error",
+        reason:
+          `Role OS control-file protection errored (${err && err.message ? err.message : String(err)}); failing closed.`,
       };
     }
-    return {
-      denied: true,
-      action: "control-file:write",
-      target,
-      reason:
-        `Role OS control-file protection: modifying protected Role OS control path "${target}" is forbidden. ` +
-        `Agents cannot tamper with hooks, settings, or session state; the director must update Role OS control files manually.`,
-    };
-  } catch (err) {
-    return {
-      denied: true,
-      action: "control-file:error",
-      reason:
-        `Role OS control-file protection errored (${err && err.message ? err.message : String(err)}); failing closed.`,
-    };
-  }
+  });
 }
 
 // ── Opt-in irreversible-action capability gate (token-based) ─────────────────
@@ -4653,10 +4701,13 @@ export function capabilityGate(cwd, toolName, toolInput, opts = {}) {
   try {
     const call = toolInput && typeof toolInput === "object" ? toolInput : {};
 
-    // Control-file / state-key / self-grant protection.
-    const controlCheck = checkControlFileProtection(cwd, toolName, call);
-    if (controlCheck.denied) {
-      return controlCheck;
+    // Control-file / state-key / self-grant protection (skipped only when caller
+    // already ran checkControlFileProtection for the exact same PreToolUse event).
+    if (!opts.skipControlCheck) {
+      const controlCheck = checkControlFileProtection(cwd, toolName, call);
+      if (controlCheck.denied) {
+        return controlCheck;
+      }
     }
 
     if (toolName === "Bash" && typeof call.command === "string") {
