@@ -571,6 +571,73 @@ describe("persistence", () => {
       assert.equal(getSessionState(TEST_CWD).activeRole, null);
     }
   });
+
+  it("maintains stat-validated runs-index.json so listRuns and findActiveRun avoid re-parsing completed runs (ae4a425a)", async () => {
+    const { existsSync: ex, readdirSync: rd, writeFileSync: wf, unlinkSync: ul } = await import("node:fs");
+    const runsDirPath = join(TEST_CWD, ".claude", "runs");
+    const indexPath = join(TEST_CWD, ".claude", "runs-index.json");
+
+    // Seed 60 completed runs with large retrieval payloads plus 1 active paused run
+    const bigPayload = "r".repeat(4000);
+    for (let i = 0; i < 60; i++) {
+      const id = `run-2026-01-${String(i + 1).padStart(3, "0")}`;
+      saveRun(TEST_CWD, {
+        id,
+        taskDescription: `Completed task ${i}`,
+        entryLevel: "pack",
+        missionKey: null,
+        status: "completed",
+        createdAt: `2026-01-01T00:${String(Math.floor(i / 60)).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}Z`,
+        steps: [{ role: "Implementer", status: "completed", retrievalBundle: { raw: bigPayload } }],
+        interventions: [],
+        escalations: [],
+      });
+    }
+    const activeId = "run-2026-02-001";
+    saveRun(TEST_CWD, {
+      id: activeId,
+      taskDescription: "Active work",
+      entryLevel: "mission",
+      missionKey: "bugfix",
+      status: "paused",
+      createdAt: "2026-02-01T00:00:00Z",
+      steps: [],
+      interventions: [],
+      escalations: [],
+    });
+
+    assert.equal(ex(indexPath), true, "runs-index.json should live beside .claude/runs/");
+    assert.equal(rd(runsDirPath).filter(f => f.endsWith(".json")).length, 61, ".claude/runs/ must stay free of index files");
+
+    const listed = listRuns(TEST_CWD);
+    assert.equal(listed.length, 61);
+    assert.equal(listed[0].id, activeId);
+    assert.equal(listed[0].missionKey, "bugfix");
+
+    const active = findActiveRun(TEST_CWD);
+    assert.ok(active);
+    assert.equal(active.id, activeId);
+    assert.equal(active.status, "paused");
+
+    // External direct file edit (status changed to completed) invalidates index entry via size/mtime
+    wf(join(runsDirPath, `${activeId}.json`), JSON.stringify({
+      id: activeId,
+      taskDescription: "Active work updated externally",
+      entryLevel: "mission",
+      missionKey: "bugfix",
+      status: "completed",
+      createdAt: "2026-02-01T00:00:00Z",
+      steps: [],
+      interventions: [],
+      escalations: [],
+    }, null, 2));
+    assert.equal(findActiveRun(TEST_CWD), null);
+    assert.equal(listRuns(TEST_CWD)[0].task, "Active work updated externally");
+
+    // External deletion prunes stale entry from index
+    ul(join(runsDirPath, `${activeId}.json`));
+    assert.equal(listRuns(TEST_CWD).length, 60);
+  });
 });
 
 // ── Friction measurement ─────────────────────────────────────────────────────

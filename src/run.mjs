@@ -12,7 +12,7 @@
  * Interventions: reroute, split, escalate, retry, block, reopen
  */
 
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, resolve, relative, isAbsolute } from "node:path";
 import { decideEntry } from "./entry.mjs";
 import { getMission } from "./mission.mjs";
@@ -29,6 +29,8 @@ import { syncActiveRole } from "./hooks.mjs";
 // ── Run directory ────────────────────────────────────────────────────────────
 
 const RUNS_DIR = ".claude/runs";
+const RUNS_INDEX_FILE = ".claude/runs-index.json";
+const ACTIVE_RUN_STATUSES = new Set(["running", "paused", "planning", "failed", "partial"]);
 const RUN_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 
 /**
@@ -1121,14 +1123,111 @@ export function formatReport(report) {
 
 // ── Persistence ──────────────────────────────────────────────────────────────
 
+function runsIndexPath(cwd) {
+  return join(cwd, RUNS_INDEX_FILE);
+}
+
+function summarizeRunRecord(run, st) {
+  return {
+    mtimeMs: st.mtimeMs,
+    size: st.size,
+    id: run.id,
+    task: run.taskDescription,
+    status: run.status,
+    level: run.entryLevel,
+    missionKey: run.missionKey ?? null,
+    createdAt: run.createdAt,
+  };
+}
+
+function toPublicRunSummary(entry) {
+  return {
+    id: entry.id,
+    task: entry.task,
+    status: entry.status,
+    level: entry.level,
+    missionKey: entry.missionKey ?? null,
+    createdAt: entry.createdAt,
+  };
+}
+
+function readRunsIndex(cwd) {
+  const p = runsIndexPath(cwd);
+  if (!existsSync(p)) return {};
+  try {
+    const parsed = JSON.parse(readFileSync(p, "utf-8"));
+    if (parsed && typeof parsed === "object" && parsed.version === 1 && parsed.entries && typeof parsed.entries === "object") {
+      return { ...parsed.entries };
+    }
+  } catch { /* ignore corrupt cache; rebuilt lazily from run files */ }
+  return {};
+}
+
+function writeRunsIndex(cwd, entries) {
+  try {
+    atomicWriteFile(runsIndexPath(cwd), JSON.stringify({ version: 1, entries }));
+  } catch { /* best-effort index cache */ }
+}
+
+/**
+ * Resolve a run summary using stat-validated `.claude/runs-index.json`, falling back
+ * to full JSON parsing only for unindexed or modified files (ae4a425a).
+ */
+function readRunSummaryEntry(dir, fileName, indexEntries) {
+  const stem = fileName.slice(0, -5);
+  try {
+    assertValidRunId(stem);
+    const fullPath = join(dir, fileName);
+    const st = statSync(fullPath);
+    const cached = indexEntries[stem];
+    if (
+      cached &&
+      typeof cached === "object" &&
+      cached.mtimeMs === st.mtimeMs &&
+      cached.size === st.size &&
+      cached.id === stem &&
+      typeof cached.createdAt === "string"
+    ) {
+      return { entry: cached, run: null, dirty: false };
+    }
+    const run = JSON.parse(readFileSync(fullPath, "utf-8"));
+    if (!run || typeof run !== "object") {
+      const had = Object.prototype.hasOwnProperty.call(indexEntries, stem);
+      delete indexEntries[stem];
+      return { entry: null, run: null, dirty: had };
+    }
+    assertValidRunId(run.id);
+    if (run.id !== stem) {
+      const had = Object.prototype.hasOwnProperty.call(indexEntries, stem);
+      delete indexEntries[stem];
+      return { entry: null, run: null, dirty: had };
+    }
+    const entry = summarizeRunRecord(run, st);
+    indexEntries[stem] = entry;
+    return { entry, run, dirty: true };
+  } catch {
+    const had = Object.prototype.hasOwnProperty.call(indexEntries, stem);
+    delete indexEntries[stem];
+    return { entry: null, run: null, dirty: had };
+  }
+}
+
 /**
  * Save a run to disk atomically after validating run ID containment.
+ * Updates the lightweight `.claude/runs-index.json` metadata index so subsequent
+ * `listRuns` and `findActiveRun` calls avoid re-parsing completed runs (ae4a425a).
  * @param {string} cwd
  * @param {PersistentRun} run
  */
 export function saveRun(cwd, run) {
   const target = runPath(cwd, run?.id);
   atomicWriteFile(target, JSON.stringify(run, null, 2));
+  try {
+    const st = statSync(target);
+    const entries = readRunsIndex(cwd);
+    entries[run.id] = summarizeRunRecord(run, st);
+    writeRunsIndex(cwd, entries);
+  } catch { /* best-effort index refresh */ }
 }
 
 /**
@@ -1162,28 +1261,29 @@ export function listRuns(cwd) {
   const dir = runsDir(cwd);
   if (!existsSync(dir)) return [];
 
-  return readdirSync(dir)
-    .filter(f => f.endsWith(".json"))
-    .map(f => {
-      try {
-        const stem = f.slice(0, -5);
-        assertValidRunId(stem);
-        const run = JSON.parse(readFileSync(join(dir, f), "utf-8"));
-        if (!run || typeof run !== "object") return null;
-        assertValidRunId(run.id);
-        if (run.id !== stem) return null;
-        return {
-          id: run.id,
-          task: run.taskDescription,
-          status: run.status,
-          level: run.entryLevel,
-          missionKey: run.missionKey ?? null,
-          createdAt: run.createdAt,
-        };
-      } catch { return null; }
-    })
-    .filter(Boolean)
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const files = readdirSync(dir).filter(f => f.endsWith(".json"));
+  const indexEntries = readRunsIndex(cwd);
+  const seenStems = new Set();
+  let dirty = false;
+  const summaries = [];
+
+  for (const f of files) {
+    const stem = f.slice(0, -5);
+    seenStems.add(stem);
+    const res = readRunSummaryEntry(dir, f, indexEntries);
+    if (res.dirty) dirty = true;
+    if (res.entry) summaries.push(toPublicRunSummary(res.entry));
+  }
+
+  for (const key of Object.keys(indexEntries)) {
+    if (!seenStems.has(key)) {
+      delete indexEntries[key];
+      dirty = true;
+    }
+  }
+  if (dirty) writeRunsIndex(cwd, indexEntries);
+
+  return summaries.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
 /**
@@ -1200,20 +1300,27 @@ export function findActiveRun(cwd) {
     .filter(f => f.endsWith(".json"))
     .sort().reverse(); // newest first by filename (timestamp in ID)
 
+  const indexEntries = readRunsIndex(cwd);
+  let dirty = false;
+
   for (const f of files) {
-    try {
-      const stem = f.slice(0, -5);
-      assertValidRunId(stem);
-      const run = JSON.parse(readFileSync(join(dir, f), "utf-8"));
-      if (!run || typeof run !== "object") continue;
-      assertValidRunId(run.id);
-      if (run.id !== stem) continue;
-      if (["running", "paused", "planning", "failed", "partial"].includes(run.status)) {
-        return run;
-      }
-    } catch { /* skip corrupt or mismatched files */ }
+    const res = readRunSummaryEntry(dir, f, indexEntries);
+    if (res.dirty) dirty = true;
+    if (!res.entry) continue;
+    if (ACTIVE_RUN_STATUSES.has(res.entry.status)) {
+      if (dirty) writeRunsIndex(cwd, indexEntries);
+      if (res.run) return res.run;
+      try {
+        const stem = f.slice(0, -5);
+        const fullRun = JSON.parse(readFileSync(join(dir, f), "utf-8"));
+        if (fullRun && typeof fullRun === "object" && fullRun.id === stem) {
+          return fullRun;
+        }
+      } catch { /* skip corrupt file */ }
+    }
   }
 
+  if (dirty) writeRunsIndex(cwd, indexEntries);
   return null;
 }
 
