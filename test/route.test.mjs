@@ -12,8 +12,8 @@ import {
 // ── Catalog completeness ──────────────────────────────────────────────────────
 
 describe("ROLE_CATALOG", () => {
-  it("has exactly 61 roles (31 base + 14 brainstorm v0.1 + 5 brainstorm v0.3 analysts + 4 deep-audit + 7 swarm)", () => {
-    assert.equal(ROLE_CATALOG.length, 61);
+  it("has exactly 65 roles (35 base + 14 brainstorm v0.1 + 5 brainstorm v0.3 analysts + 4 deep-audit + 7 swarm)", () => {
+    assert.equal(ROLE_CATALOG.length, 65);
   });
 
   it("every role has required fields", () => {

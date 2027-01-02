@@ -19,10 +19,13 @@ export const TOOL_PROFILES = {
   "Backend Engineer":     ["Read", "Glob", "Grep", "Bash", "Write", "Edit"],
   "Frontend Developer":   ["Read", "Glob", "Grep", "Bash", "Write", "Edit"],
   "Test Engineer":        ["Read", "Glob", "Grep", "Bash", "Write", "Edit"],
-  "Performance Engineer": ["Read", "Glob", "Grep", "Bash"],
+  "Performance Engineer": ["Read", "Glob", "Grep", "Bash", "Write", "Edit"],
   "Refactor Engineer":    ["Read", "Glob", "Grep", "Bash", "Write", "Edit"],
   "Security Reviewer":    ["Read", "Glob", "Grep", "Bash"],
   "Dependency Auditor":   ["Read", "Glob", "Grep", "Bash"],
+  "Red-Teamer":           ["Read", "Glob", "Grep", "Bash"],
+  "Caption Auditor":      ["Read", "Glob", "Grep", "Bash"],
+  "Monster Taxonomy Verifier": ["Read", "Glob", "Grep"],
 
   // Treatment
   "Repo Researcher":      ["Read", "Glob", "Grep", "Bash"],
@@ -44,6 +47,7 @@ export const TOOL_PROFILES = {
   "Feedback Synthesizer": ["Read", "Glob", "Grep"],
   "Roadmap Prioritizer":  ["Read", "Glob", "Grep", "Write"],
   "Spec Writer":          ["Read", "Glob", "Grep", "Write", "Edit"],
+  "Information Architect": ["Read", "Glob", "Grep"],
 
   // Research
   "UX Researcher":        ["Read", "Glob", "Grep"],
@@ -75,9 +79,9 @@ export const TOOL_PROFILES = {
   "Contrarian Analyst":   ["Read", "Glob", "Grep"],
 
   // Deep Audit
-  "Component Auditor":    ["Read", "Glob", "Grep"],
+  "Component Auditor":    ["Read", "Glob", "Grep", "Bash"],
   "Seam Auditor":         ["Read", "Glob", "Grep"],
-  "Test Truth Auditor":   ["Read", "Glob", "Grep"],
+  "Test Truth Auditor":   ["Read", "Glob", "Grep", "Bash"],
   "Audit Synthesizer":    ["Read", "Glob", "Grep", "Write"],
 
   // Dogfood Swarm
