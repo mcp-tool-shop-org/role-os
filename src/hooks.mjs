@@ -28,6 +28,9 @@ import {
   startSession,
   recordPrompt,
   recordTool,
+  resolveSubagentRole,
+  pushSubagentRole,
+  popSubagentRole,
 } from "./hook-utils.mjs";
 import { TOOL_PROFILES } from "./tool-profiles.mjs";
 
@@ -92,6 +95,15 @@ export function generateHooksConfig(opts = {}) {
           }],
         },
       ],
+      SubagentStop: [
+        {
+          matcher: "",
+          hooks: [{
+            type: "command",
+            command: "node .claude/hooks/subagent-stop.mjs",
+          }],
+        },
+      ],
       Stop: [
         {
           matcher: "",
@@ -114,6 +126,7 @@ function cloneSessionState(defaults, parsed) {
   const merged = { ...defaults, ...parsed };
   delete merged._integrity;
   merged.toolsUsed = Array.isArray(merged.toolsUsed) ? [...merged.toolsUsed] : [];
+  merged.roleStack = Array.isArray(merged.roleStack) ? merged.roleStack.map(frame => ({ ...frame })) : [];
   return merged;
 }
 
@@ -197,6 +210,7 @@ export function saveSessionState(cwd, state) {
   const merged = { ...defaultSessionState(), ...state };
   delete merged._integrity;
   merged.toolsUsed = Array.isArray(merged.toolsUsed) ? [...merged.toolsUsed] : [];
+  merged.roleStack = Array.isArray(merged.roleStack) ? merged.roleStack.map(frame => ({ ...frame })) : [];
   writeVerifiedSessionState(cwd, merged);
   _sessionStateCache.delete(target);
 }
@@ -436,22 +450,80 @@ export function onPreToolUse(input, opts = {}) {
 
 /**
  * SubagentStart hook logic.
- * Injects role contract context into delegated agents.
+ * Resolves `agent_type` to a Role OS role envelope (failing closed to read-only
+ * when unknown or when no parent role is set), pushes the parent role onto
+ * `roleStack`, and injects role contract context into delegated agents.
  *
  * @param {object} input - { agent_id, agent_type, session_id, cwd }
  * @returns {{ addContext?: string }}
  */
 export function onSubagentStart(input) {
   const cwd = input.cwd || process.cwd();
-  const state = getSessionState(cwd);
+  _sessionStateCache.delete(resolve(cwd, SESSION_STATE_FILE));
+  const loaded = readSessionState(cwd);
+  if (loaded.corrupt) {
+    warnOnce(
+      cwd,
+      "session-state-unreadable",
+      `session-state.json failed integrity/parse check (${loaded.detail || loaded.reason}) — delete or restore .claude/hooks/session-state.json.`,
+    );
+    return {};
+  }
+  const state = loaded.state;
 
-  if (state.activeRole) {
-    return {
-      addContext: `This subagent is operating under Role OS. Active role: ${state.activeRole}. Pack: ${state.activePack || "free routing"}. Follow the role contract and produce structured handoffs.`,
-    };
+  const agentType = typeof input.agent_type === "string" ? input.agent_type.trim() : "";
+  const agentId = typeof input.agent_id === "string" && input.agent_id.trim() ? input.agent_id.trim() : null;
+  const resolved = resolveSubagentRole(agentType, Object.keys(TOOL_PROFILES));
+
+  let subagentRole = null;
+  if (resolved.role) {
+    subagentRole = resolved.role;
+  } else if (state.activeRole) {
+    subagentRole = state.activeRole;
+  } else if (agentId) {
+    subagentRole = "unassigned-subagent";
+  } else {
+    return {};
   }
 
-  return {};
+  const pushed = pushSubagentRole(cwd, { agentId, subagentRole });
+  _sessionStateCache.delete(resolve(cwd, SESSION_STATE_FILE));
+  if (!pushed) return {};
+
+  const allowedTools = Object.hasOwn(TOOL_PROFILES, subagentRole)
+    ? TOOL_PROFILES[subagentRole]
+    : DEFAULT_ROLE_TOOLS;
+  const envelopeNote = Object.hasOwn(TOOL_PROFILES, subagentRole)
+    ? `Allowed tools: ${allowedTools.join(", ")}.`
+    : `Unrecognized subagent type "${subagentRole}" — failing closed to read-only (${allowedTools.join(", ")}).`;
+
+  return {
+    addContext: `This subagent is operating under Role OS. Active role: ${subagentRole}. Pack: ${pushed.activePack || "free routing"}. ${envelopeNote} Follow the role contract and produce structured handoffs.`,
+  };
+}
+
+/**
+ * SubagentStop hook logic.
+ * Pops the subagent frame from `roleStack` and restores the parent role boundary.
+ *
+ * @param {object} input - { agent_id, agent_type, session_id, cwd }
+ * @returns {{ addContext?: string }}
+ */
+export function onSubagentStop(input) {
+  const cwd = input.cwd || process.cwd();
+  const agentId = typeof input.agent_id === "string" && input.agent_id.trim() ? input.agent_id.trim() : null;
+  _sessionStateCache.delete(resolve(cwd, SESSION_STATE_FILE));
+  const popped = popSubagentRole(cwd, agentId);
+  _sessionStateCache.delete(resolve(cwd, SESSION_STATE_FILE));
+
+  if (!popped.restored || !popped.state) {
+    return {};
+  }
+
+  const restoredRole = popped.state.activeRole || "none";
+  return {
+    addContext: `Role OS subagent completed (${popped.frame?.subagentRole || "subagent"}). Restored parent role: ${restoredRole}.`,
+  };
 }
 
 /**
@@ -530,6 +602,7 @@ export function scaffoldHooks(cwd, opts = {}) {
     "prompt-submit.mjs": generatePromptSubmitScript(),
     "pre-tool-use.mjs": generatePreToolUseScript(opts),
     "subagent-start.mjs": generateSubagentStartScript(),
+    "subagent-stop.mjs": generateSubagentStopScript(),
     "stop.mjs": generateStopScript(),
   };
 
@@ -763,13 +836,20 @@ try {
 }
 
 function generateSubagentStartScript() {
+  const profilesJson = JSON.stringify(TOOL_PROFILES);
   return `#!/usr/bin/env node
-// Role OS SubagentStart hook — inject role contract
+// Role OS SubagentStart hook — activate subagent role envelope and inject role contract
 import {
   readHookStdin,
   readVerifiedSessionState,
+  resolveSubagentRole,
+  pushSubagentRole,
   warnOnce,
 } from "./hook-utils.mjs";
+
+const ROLE_TOOL_PROFILES = ${profilesJson};
+const ROLE_NAMES = Object.keys(ROLE_TOOL_PROFILES);
+const DEFAULT_ROLE_TOOLS = ["Read", "Glob", "Grep"];
 
 const parsed = readHookStdin();
 const input = parsed.input;
@@ -786,11 +866,72 @@ if (loaded.corrupt) {
 }
 
 const state = loaded.state;
-if (state.activeRole) {
+const agentType = typeof input.agent_type === "string" ? input.agent_type.trim() : "";
+const agentId = typeof input.agent_id === "string" && input.agent_id.trim() ? input.agent_id.trim() : null;
+const resolved = resolveSubagentRole(agentType, ROLE_NAMES);
+
+let subagentRole = null;
+if (resolved.role) {
+  subagentRole = resolved.role;
+} else if (state.activeRole) {
+  subagentRole = state.activeRole;
+} else if (agentId) {
+  subagentRole = "unassigned-subagent";
+}
+
+if (subagentRole) {
+  let pushed = null;
+  try {
+    pushed = pushSubagentRole(cwd, { agentId, subagentRole });
+  } catch (err) {
+    warnOnce(cwd, "session-state-write-error", "SubagentStart could not save session-state.json (" + (err && err.message ? err.message : String(err)) + ").");
+  }
+  const allowedTools = Object.hasOwn(ROLE_TOOL_PROFILES, subagentRole)
+    ? ROLE_TOOL_PROFILES[subagentRole]
+    : DEFAULT_ROLE_TOOLS;
+  const pack = (pushed && pushed.activePack) || state.activePack || "free routing";
   console.log(JSON.stringify({
     hookSpecificOutput: {
       hookEventName: "SubagentStart",
-      additionalContext: \`Role OS active. Role: \${state.activeRole}. Pack: \${state.activePack || "free routing"}. Follow role contract.\`,
+      additionalContext: \`Role OS active. Role: \${subagentRole}. Pack: \${pack}. Allowed tools: \${allowedTools.join(", ")}. Follow role contract.\`,
+    },
+  }));
+}
+process.exit(0);
+`;
+}
+
+function generateSubagentStopScript() {
+  return `#!/usr/bin/env node
+// Role OS SubagentStop hook — restore parent role boundary after subagent completes
+import {
+  readHookStdin,
+  popSubagentRole,
+  warnOnce,
+} from "./hook-utils.mjs";
+
+const parsed = readHookStdin();
+const input = parsed.input;
+const cwd = input.cwd || process.cwd();
+
+if (!parsed.ok) {
+  warnOnce(cwd, "hook-stdin-unreadable", "SubagentStop stdin was unreadable (" + parsed.error + ") — continuing with empty input.");
+}
+
+const agentId = typeof input.agent_id === "string" && input.agent_id.trim() ? input.agent_id.trim() : null;
+let popped = { restored: false, frame: null, state: null };
+try {
+  popped = popSubagentRole(cwd, agentId);
+} catch (err) {
+  warnOnce(cwd, "session-state-write-error", "SubagentStop could not update session-state.json (" + (err && err.message ? err.message : String(err)) + ").");
+}
+
+if (popped.restored && popped.state) {
+  const restoredRole = popped.state.activeRole || "none";
+  console.log(JSON.stringify({
+    hookSpecificOutput: {
+      hookEventName: "SubagentStop",
+      additionalContext: \`Role OS subagent completed (\${popped.frame && popped.frame.subagentRole ? popped.frame.subagentRole : "subagent"}). Restored parent role: \${restoredRole}.\`,
     },
   }));
 }

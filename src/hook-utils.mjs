@@ -40,6 +40,7 @@ export function defaultSessionState() {
     activeRole: null,
     activePack: null,
     runId: null,
+    roleStack: [],
     toolsUsed: [],
     promptCount: 0,
     substantivePrompts: 0,
@@ -444,6 +445,7 @@ export function readVerifiedSessionState(cwd) {
   const merged = { ...defaultSessionState(), ...parsed };
   delete merged._integrity;
   merged.toolsUsed = Array.isArray(merged.toolsUsed) ? [...merged.toolsUsed] : [];
+  merged.roleStack = Array.isArray(merged.roleStack) ? merged.roleStack.map(frame => ({ ...frame })) : [];
   return {
     exists: true,
     corrupt: false,
@@ -530,4 +532,128 @@ export function recordTool(cwd, sessionId, name) {
     state.toolsUsed.push(name);
     return state;
   });
+}
+
+function normalizeRoleToken(raw) {
+  return String(raw || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+/**
+ * Resolve a subagent `agent_type` string to a canonical Role OS role name.
+ * Accepts exact names, case-insensitive names, kebab-case slugs, and
+ * namespaced forms (e.g. `role-os:security-reviewer`, `engineering/backend-engineer`).
+ *
+ * @param {string|null|undefined} agentType
+ * @param {string[]} roleNames
+ * @returns {{ role: string|null, matched: boolean }}
+ */
+export function resolveSubagentRole(agentType, roleNames) {
+  const trimmed = typeof agentType === "string" ? agentType.trim() : "";
+  if (!trimmed) return { role: null, matched: false };
+
+  const list = Array.isArray(roleNames) ? roleNames : [];
+  if (list.includes(trimmed)) {
+    return { role: trimmed, matched: true };
+  }
+
+  const lower = trimmed.toLowerCase();
+  for (const name of list) {
+    if (name.toLowerCase() === lower) {
+      return { role: name, matched: true };
+    }
+  }
+
+  const baseSegment = trimmed.split(/[:/\\]/).pop() || trimmed;
+  const targetSlug = normalizeRoleToken(baseSegment);
+  if (targetSlug) {
+    for (const name of list) {
+      if (normalizeRoleToken(name) === targetSlug) {
+        return { role: name, matched: true };
+      }
+    }
+  }
+
+  return { role: trimmed, matched: false };
+}
+
+/**
+ * Push the current parent role onto `roleStack` and activate `subagentRole`
+ * inside the signed session state. Refuses to overwrite corrupt state.
+ *
+ * @param {string} cwd
+ * @param {{ agentId?: string|null, subagentRole: string }} opts
+ * @returns {Record<string, any>|null}
+ */
+export function pushSubagentRole(cwd, { agentId = null, subagentRole }) {
+  return updateSessionState(cwd, state => {
+    const stack = Array.isArray(state.roleStack) ? state.roleStack.map(frame => ({ ...frame })) : [];
+    stack.push({
+      agentId: agentId || null,
+      parentRole: state.activeRole || null,
+      parentPack: state.activePack || null,
+      subagentRole,
+    });
+    return {
+      ...state,
+      roleStack: stack,
+      activeRole: subagentRole,
+    };
+  });
+}
+
+/**
+ * Pop a subagent frame from `roleStack` and restore the parent role boundary
+ * inside the signed session state. Handles both LIFO and out-of-order stops
+ * when `agentId` is supplied. Refuses to overwrite corrupt state.
+ *
+ * @param {string} cwd
+ * @param {string|null} [agentId]
+ * @returns {{ restored: boolean, frame: Record<string, any>|null, state: Record<string, any>|null }}
+ */
+export function popSubagentRole(cwd, agentId = null) {
+  let result = { restored: false, frame: null, state: null };
+  const updated = updateSessionState(cwd, state => {
+    const stack = Array.isArray(state.roleStack) ? state.roleStack.map(frame => ({ ...frame })) : [];
+    if (stack.length === 0) {
+      result = { restored: false, frame: null, state };
+      return null;
+    }
+
+    let idx = stack.length - 1;
+    if (agentId) {
+      for (let i = stack.length - 1; i >= 0; i--) {
+        if (stack[i].agentId === agentId) {
+          idx = i;
+          break;
+        }
+      }
+    }
+
+    const [frame] = stack.splice(idx, 1);
+    const next = { ...state, roleStack: stack };
+    if (idx === stack.length) {
+      // Removed the top frame: restore the parent role directly.
+      next.activeRole = frame.parentRole ?? null;
+      next.activePack = frame.parentPack ?? null;
+    } else {
+      // Removed an interior frame: stitch the frame above it to this frame's parent.
+      stack[idx] = {
+        ...stack[idx],
+        parentRole: frame.parentRole ?? null,
+        parentPack: frame.parentPack ?? null,
+      };
+    }
+
+    result = { restored: true, frame, state: next };
+    return next;
+  });
+
+  if (updated === null && !result.state) {
+    return { restored: false, frame: null, state: null };
+  }
+  return result;
 }

@@ -346,7 +346,7 @@
           "path": ".github/dependabot.yml"
         },
         {
-          "hash": "1c46e6584017814bbb3880ac3effa0fcb0bfd0f2ec04897e7ea40e6e845bca31",
+          "hash": "f1cc3997c941c59806e4ab2032f9349df119a2d72e50c11548ff0dd2fd9fa629",
           "path": ".github/workflows/ci.yml"
         },
         {
@@ -611,6 +611,12 @@
                         "file": "src/run.mjs"
                       },
                       "via": "cmdStatus"
+                    },
+                    {
+                      "line": 380,
+                      "name": "charCodeAt",
+                      "target": null,
+                      "via": "countTextLines"
                     }
                   ],
                   "line": 134,
@@ -1088,7 +1094,7 @@
           "path": "dossier/data.js"
         },
         {
-          "hash": "3ce9f5b7a36db669d90960c00c5c08accc3f5359e7f371f426dc6145f3c55dc1",
+          "hash": "eb0ab7cece4b4758362ae2daa0d7fecd742c6bf9fdc3ee81cfb512e06e379a16",
           "path": "dossier/dossier.html"
         },
         {
@@ -2243,11 +2249,11 @@
           "path": "site/astro.config.mjs"
         },
         {
-          "hash": "38adbab9436f103befb38593ae5bf97011968be339f15fb60f50143986798947",
+          "hash": "e763c47e80d4f21b75c1922d543dcdb74a81519add2cd0fa676ef6c4100832b5",
           "path": "site/package-lock.json"
         },
         {
-          "hash": "bad91861a35232974b7133b78538d84a1476b951bc05ee39638357246ebf34d7",
+          "hash": "e17d09b2dde41c1bcb3b0f38e1bcfe273e560a064f6e501542755bd6c5ce4cba",
           "path": "site/package.json"
         },
         {
@@ -2657,25 +2663,25 @@
             {
               "in": "expandCitedPath",
               "kind": "catch",
-              "line": 351
+              "line": 356
             },
             {
               "in": "listCwdNames",
               "kind": "catch",
-              "line": 405
+              "line": 427
             },
             {
               "in": "evaluateAuditVerify",
               "kind": "catch",
-              "line": 431
+              "line": 453
             },
             {
-              "in": "evaluateAuditVerify",
+              "in": "getFileBody",
               "kind": "catch",
-              "line": 558
+              "line": 594
             }
           ],
-          "hash": "f217308ff20ad7f223077590380db9c4d0edb37ab9302930fcf71688dee647bd",
+          "hash": "d726402a1f9befff8a662f14d4950649b636e86e8fc4c30399fd41dc69b8cfe1",
           "importsFiles": [
             "src/run.mjs"
           ],
@@ -2714,6 +2720,12 @@
                     "file": "src/run.mjs"
                   },
                   "via": "cmdStatus"
+                },
+                {
+                  "line": 380,
+                  "name": "charCodeAt",
+                  "target": null,
+                  "via": "countTextLines"
                 }
               ],
               "exported": true,
@@ -2764,6 +2776,47 @@
               "invokedAtTopLevel": false,
               "isDefaultExport": false,
               "name": "cmdStatus"
+            },
+            {
+              "calls": [
+                {
+                  "line": 380,
+                  "name": "charCodeAt",
+                  "target": null
+                }
+              ],
+              "exported": false,
+              "invokedAtTopLevel": false,
+              "isDefaultExport": false,
+              "name": "countTextLines"
+            },
+            {
+              "calls": [
+                {
+                  "line": 380,
+                  "name": "charCodeAt",
+                  "target": null,
+                  "via": "countTextLines"
+                }
+              ],
+              "exported": true,
+              "invokedAtTopLevel": false,
+              "isDefaultExport": false,
+              "name": "evaluateAuditVerify"
+            },
+            {
+              "calls": [
+                {
+                  "line": 380,
+                  "name": "charCodeAt",
+                  "target": null,
+                  "via": "countTextLines"
+                }
+              ],
+              "exported": false,
+              "invokedAtTopLevel": false,
+              "isDefaultExport": false,
+              "name": "cmdVerify"
             }
           ]
         },
@@ -3238,11 +3291,14 @@
             "atomicWriteFileSync",
             "computeSessionStateMac",
             "defaultSessionState",
+            "popSubagentRole",
+            "pushSubagentRole",
             "readHookStdin",
             "readVerifiedSessionState",
             "recordPrompt",
             "recordTool",
             "resolveStateSecret",
+            "resolveSubagentRole",
             "signSessionState",
             "startSession",
             "updateSessionState",
@@ -3254,120 +3310,120 @@
             {
               "in": "atomicWriteFileSync",
               "kind": "catch",
-              "line": 67
+              "line": 68
             },
             {
               "in": "atomicWriteFileSync",
               "kind": "catch",
-              "line": 69
+              "line": 70
             },
             {
               "in": "atomicWriteFileSync",
               "kind": "throw",
-              "line": 70
+              "line": 71
             },
             {
               "in": "warnOnce",
               "kind": "catch",
-              "line": 89
+              "line": 90
             },
             {
               "in": "readHookStdin",
               "kind": "catch",
-              "line": 106
+              "line": 107
             },
             {
               "in": "readHookStdin",
               "kind": "catch",
-              "line": 118
+              "line": 119
             },
             {
               "in": "ensurePrivateKeyDir",
               "kind": "catch",
-              "line": 135
+              "line": 136
             },
             {
               "in": "ensurePrivateKeyDir",
               "kind": "catch",
-              "line": 141
+              "line": 142
             },
             {
               "in": "ensurePrivateKeyDir",
               "kind": "catch",
-              "line": 148
+              "line": 149
             },
             {
               "in": "ensurePrivateKeyDir",
               "kind": "catch",
-              "line": 160
+              "line": 161
             },
             {
               "in": "readValidatedKeyFile",
               "kind": "catch",
-              "line": 172
+              "line": 173
             },
             {
               "in": "readValidatedKeyFile",
               "kind": "catch",
-              "line": 194
+              "line": 195
             },
             {
               "in": "readValidatedKeyFile",
               "kind": "catch",
-              "line": 200
+              "line": 201
             },
             {
               "in": "createValidatedKeyFile",
               "kind": "catch",
-              "line": 219
+              "line": 220
             },
             {
               "in": "createValidatedKeyFile",
               "kind": "catch",
-              "line": 228
+              "line": 229
             },
             {
               "in": "resolveStateSecret",
               "kind": "catch",
-              "line": 264
+              "line": 265
             },
             {
               "in": "resolveStateSecret",
               "kind": "catch",
-              "line": 286
+              "line": 287
             },
             {
               "in": "resolveStateSecret",
               "kind": "catch",
-              "line": 294
+              "line": 295
             },
             {
               "in": "readVerifiedSessionState",
               "kind": "catch",
-              "line": 397
+              "line": 398
             },
             {
               "in": "readVerifiedSessionState",
               "kind": "catch",
-              "line": 413
+              "line": 414
             },
             {
               "in": "withSessionLock",
               "kind": "catch",
-              "line": 478
-            },
-            {
-              "in": "withSessionLock",
-              "kind": "throw",
-              "line": 479
-            },
-            {
-              "in": "withSessionLock",
-              "kind": "throw",
               "line": 480
+            },
+            {
+              "in": "withSessionLock",
+              "kind": "throw",
+              "line": 481
+            },
+            {
+              "in": "withSessionLock",
+              "kind": "throw",
+              "line": 482
             }
           ],
-          "hash": "d4505209230700d57caf679e891e913f3977ce1f37d2d9229214aa6670a20194",
+          "hash": "846baf55655be37aaf99ccf4299807ab3c93313494743a05d03433367e61509c",
           "path": "src/hook-utils.mjs"
         },
         {
@@ -3383,6 +3439,7 @@
             "onSessionStart",
             "onStop",
             "onSubagentStart",
+            "onSubagentStop",
             "readSessionState",
             "saveSessionState",
             "scaffoldHooks",
@@ -3392,35 +3449,35 @@
             {
               "in": "readSessionState",
               "kind": "catch",
-              "line": 133
+              "line": 146
             },
             {
               "in": "onPromptSubmit",
               "kind": "catch",
-              "line": 267
+              "line": 281
             },
             {
               "in": "loadToolContracts",
               "kind": "catch",
-              "line": 293
+              "line": 307
             },
             {
               "in": "loadToolContracts",
               "kind": "catch",
-              "line": 306
+              "line": 320
             },
             {
               "in": "conformanceAdvisory",
               "kind": "catch",
-              "line": 349
+              "line": 363
             },
             {
               "in": "onPreToolUse",
               "kind": "catch",
-              "line": 408
+              "line": 423
             }
           ],
-          "hash": "655e3b5def03d81fc2e3b44bdfcda7454b6b5bd01eeff1ca4ca15c83883e042c",
+          "hash": "b3ed02449022bb0423af656300344a0f6b9c0874b3b83266904103d35a62ec55",
           "importOrder": [
             "src/specialist/conformance-floor.mjs",
             "src/specialist/capability-gate.mjs",
@@ -3887,7 +3944,7 @@
             "getKnowledgeStatus",
             "hasKnowledge"
           ],
-          "hash": "a068c5b97e178bb2926e9cbfa22b540a73641024754dda32d2cb740677e336ef",
+          "hash": "91137e2a2f2451764a22b068553650d5eae9af95dd2f0f5ca1193f5e85dc94fe",
           "path": "src/knowledge/attach-bundle-to-packet.mjs"
         },
         {
@@ -3925,7 +3982,7 @@
             "knowledgeManifestSummary",
             "renderKnowledgeBlock"
           ],
-          "hash": "445dbb50b39fabb35b47dc3249c1c47aa0d35df84182d07d96998132da3c19be",
+          "hash": "c923ce2ffa20575598a91e3329814ef2f622c863eaa4c74aae457ae17d56d26e",
           "path": "src/knowledge/render-knowledge-block.mjs"
         },
         {
@@ -3958,7 +4015,7 @@
               "line": 115
             }
           ],
-          "hash": "9ab7cd7962411ae768418325b8c4ef7cb2b81aceca85879c785547c1eb036326",
+          "hash": "ff249beaa18a16c1cb0436cdcc1bdfc4010812c85a4c589e7f448578d38721e8",
           "importOrder": [
             "src/knowledge/resolve-overlay.mjs",
             "src/knowledge/fallback-policy.mjs"
@@ -4403,7 +4460,7 @@
           "path": "src/review.mjs"
         },
         {
-          "hash": "8e07db61e1e2b29915d2b09379c8e2a133522c145dd35359d2518454303d396f",
+          "hash": "c6ef430eadddabf90412d5f82d40a989da4a01f5ee2983bde9bbcb0dfbb9cbbd",
           "path": "src/role-dossiers.json"
         },
         {
@@ -4420,20 +4477,20 @@
             {
               "in": "routeCommand",
               "kind": "throw",
-              "line": 640
+              "line": 668
             },
             {
               "in": "routeCommand",
               "kind": "throw",
-              "line": 657
+              "line": 685
             },
             {
               "in": "routeCommand",
               "kind": "throw",
-              "line": 665
+              "line": 693
             }
           ],
-          "hash": "4789e9c72d75a23f3d997eea7f406172115b088ebecf244702c05bd149fffb4d",
+          "hash": "257f7f7b58f3320b64e71db6715eff8ae66dde93834f8d1d67a97fddec2468a4",
           "importOrder": [
             "src/fs-utils.mjs",
             "src/conflicts.mjs",
@@ -4623,27 +4680,22 @@
             {
               "in": "createPersistentRun",
               "kind": "catch",
-              "line": 201
+              "line": 205
             },
             {
               "in": "buildPackSteps",
               "kind": "throw",
-              "line": 279
+              "line": 283
             },
             {
               "in": "completeCurrentStep",
               "kind": "throw",
-              "line": 466
+              "line": 470
             },
             {
               "in": "completeCurrentStepAsync",
               "kind": "throw",
-              "line": 483
-            },
-            {
-              "in": "failCurrentStep",
-              "kind": "throw",
-              "line": 499
+              "line": 487
             },
             {
               "in": "failCurrentStep",
@@ -4651,39 +4703,39 @@
               "line": 503
             },
             {
+              "in": "failCurrentStep",
+              "kind": "throw",
+              "line": 507
+            },
+            {
               "in": "resumeRun",
               "kind": "throw",
-              "line": 553
+              "line": 557
             },
             {
               "in": "reroute",
               "kind": "throw",
-              "line": 599
+              "line": 603
             },
             {
               "in": "reroute",
               "kind": "throw",
-              "line": 600
+              "line": 604
             },
             {
               "in": "reroute",
               "kind": "throw",
-              "line": 602
+              "line": 606
             },
             {
               "in": "retry",
               "kind": "throw",
-              "line": 703
+              "line": 707
             },
             {
               "in": "retry",
               "kind": "throw",
-              "line": 706
-            },
-            {
-              "in": "blockStep",
-              "kind": "throw",
-              "line": 748
+              "line": 710
             },
             {
               "in": "blockStep",
@@ -4691,52 +4743,57 @@
               "line": 752
             },
             {
-              "in": "abandonRun",
+              "in": "blockStep",
               "kind": "throw",
-              "line": 796
+              "line": 756
             },
             {
               "in": "abandonRun",
               "kind": "throw",
-              "line": 802
+              "line": 800
             },
             {
               "in": "abandonRun",
               "kind": "throw",
-              "line": 813
+              "line": 806
+            },
+            {
+              "in": "abandonRun",
+              "kind": "throw",
+              "line": 817
             },
             {
               "in": "reopenStep",
               "kind": "throw",
-              "line": 832
+              "line": 836
             },
             {
               "in": "reopenStep",
               "kind": "throw",
-              "line": 834
+              "line": 838
             },
             {
               "in": "loadRun",
               "kind": "catch",
-              "line": 1141
+              "line": 1145
             },
             {
               "in": "loadRun",
               "kind": "throw",
-              "line": 1147
+              "line": 1151
             },
             {
               "in": "listRuns",
               "kind": "catch",
-              "line": 1179
+              "line": 1183
             },
             {
               "in": "findActiveRun",
               "kind": "catch",
-              "line": 1210
+              "line": 1214
             }
           ],
-          "hash": "ca82ca03bc8e6d28e2ae8acb4988c9e07bc6a553f1e698642ba9959f8638f694",
+          "hash": "31c1fe673b3ce3fa77aebb1c6030bd08e07b018753bbc853c35799d5ff5e2db6",
           "importOrder": [
             "src/entry.mjs",
             "src/mission.mjs",
@@ -4770,21 +4827,22 @@
             "doctor",
             "formatDoctor",
             "generateRouteCard",
+            "mergeHooksIntoSettings",
             "scaffoldClaude"
           ],
           "failurePaths": [
             {
               "in": "scaffoldClaude",
               "kind": "catch",
-              "line": 104
+              "line": 100
             },
             {
               "in": "doctor",
               "kind": "catch",
-              "line": 217
+              "line": 279
             }
           ],
-          "hash": "403c50216b49f39f90f4738c346e307687341374b66a1c87094384e8255ed2f4",
+          "hash": "5d0753e4cf886575ed7b2cc8a57c13c86718cd099a621451065c92fe113c09d3",
           "importOrder": [
             "src/hooks.mjs",
             "src/route.mjs",
@@ -5469,115 +5527,115 @@
             {
               "in": "resolveCanonicalPath",
               "kind": "catch",
-              "line": 470
+              "line": 503
             },
             {
               "in": "resolveCanonicalPath",
               "kind": "catch",
-              "line": 487
+              "line": 520
             },
             {
               "in": "resolveCanonicalPath",
               "kind": "catch",
-              "line": 506
+              "line": 539
             },
             {
               "in": "getStateKeyTargets",
               "kind": "catch",
-              "line": 553
+              "line": 597
             },
             {
               "in": "getStateKeyTargets",
               "kind": "catch",
-              "line": 567
+              "line": 611
             },
             {
               "in": "splitGlobChars",
               "kind": "catch",
-              "line": 869
+              "line": 915
             },
             {
               "in": "seedShellVars",
               "kind": "catch",
-              "line": 1342
+              "line": 1388
             },
             {
               "in": "seedShellVars",
               "kind": "catch",
-              "line": 1355
+              "line": 1401
             },
             {
               "in": "unwrapCommandTokens",
               "kind": "throw",
-              "line": 2904
+              "line": 2950
             },
             {
               "in": "unwrapCommandTokens",
               "kind": "throw",
-              "line": 2907
+              "line": 2953
             },
             {
               "in": "archiveRoots",
               "kind": "throw",
-              "line": 3537
+              "line": 3583
             },
             {
               "in": "archiveRoots",
               "kind": "throw",
-              "line": 3539
+              "line": 3585
             },
             {
               "in": "checkFollowedLinks",
               "kind": "catch",
-              "line": 3561
+              "line": 3607
             },
             {
               "in": "checkFollowedLinks",
               "kind": "throw",
-              "line": 3563
+              "line": 3609
             },
             {
               "in": "checkControlFileProtection",
               "kind": "catch",
-              "line": 4321
+              "line": 4368
             },
             {
               "in": "loadCapabilities",
               "kind": "catch",
-              "line": 4567
+              "line": 4615
             },
             {
               "in": "loadCapabilities",
               "kind": "throw",
-              "line": 4568
+              "line": 4616
             },
             {
               "in": "loadCapabilities",
               "kind": "catch",
-              "line": 4573
+              "line": 4621
             },
             {
               "in": "loadCapabilities",
               "kind": "throw",
-              "line": 4574
+              "line": 4622
             },
             {
               "in": "loadCapabilities",
               "kind": "throw",
-              "line": 4577
+              "line": 4625
             },
             {
               "in": "capabilityGate",
               "kind": "catch",
-              "line": 4699
+              "line": 4750
             },
             {
               "in": "capabilityGate",
               "kind": "catch",
-              "line": 4731
+              "line": 4782
             }
           ],
-          "hash": "0563b7becea163b048b576a4a91055cb839eef9e83c814e7e1decfe6ddad8b8b",
+          "hash": "3b24423d4b6778e14420a06b0437460a4d33d4968aec122e943c41954acd9c5e",
           "path": "src/specialist/capability-gate.mjs"
         },
         {
@@ -5780,7 +5838,7 @@
             "ksTwoSample",
             "parseNumber"
           ],
-          "hash": "624bb97d3250e9c8c0f7c3b4b7e656d83d5175a28aec69f12c07ef4de8462aa2",
+          "hash": "15f404629b2bdcfcb11b677ea221ff96bdc843eddfb027cd9d54c327a95f3f7f",
           "importsFiles": [
             "src/specialist/field-log.mjs"
           ],
@@ -5895,20 +5953,20 @@
             {
               "in": "nestedEstimate",
               "kind": "throw",
-              "line": 794
+              "line": 989
             },
             {
               "in": "jurySelect",
               "kind": "throw",
-              "line": 1082
+              "line": 1277
             },
             {
               "in": "jurySelect",
               "kind": "throw",
-              "line": 1088
+              "line": 1283
             }
           ],
-          "hash": "a3ec5ceaf281ece2a4553ef3e7a667a8e686b46ff8866f65c6b735fc2687d98a",
+          "hash": "38093f9c02c46477da791aea4bcce1495621138fa37835a91ca155926315fa61",
           "importsFiles": [
             "src/specialist/recipe-card.mjs"
           ],
@@ -6786,7 +6844,12 @@
             {
               "in": "findingsFromJsonText",
               "kind": "catch",
-              "line": 56
+              "line": 51
+            },
+            {
+              "in": "bodyHasShipcheckEvidence",
+              "kind": "catch",
+              "line": 170
             },
             {
               "in": "bodyHasShipcheckEvidence",
@@ -6794,22 +6857,17 @@
               "line": 175
             },
             {
-              "in": "bodyHasShipcheckEvidence",
-              "kind": "catch",
-              "line": 180
+              "in": "enforceExitCondition",
+              "kind": "throw",
+              "line": 299
             },
             {
               "in": "enforceExitCondition",
               "kind": "throw",
-              "line": 304
-            },
-            {
-              "in": "enforceExitCondition",
-              "kind": "throw",
-              "line": 322
+              "line": 317
             }
           ],
-          "hash": "30d9ce13464a2e4ffc58bd9337ec39eb47cbd033c4b311e5bc61696c427e36e9",
+          "hash": "ad2833505e975583f8b61525c2643c4952c939518600adfa5dcfb34a9357e53b",
           "importsFiles": [
             "src/artifacts.mjs",
             "src/swarm/persist-bridge.mjs"
@@ -6823,15 +6881,16 @@
             "buildSubmission",
             "computeOverallVerdict",
             "deriveVerdict",
+            "isClosed",
             "sevUpper",
             "surfaceFromDomain"
           ],
-          "hash": "0a0b8f09ad565222835e42a324ceddb7f658f7c50bd30ee3340082f2b673252a",
+          "hash": "7269d9fcc35773078834477dfc881b258e21e3d1f737e3e1cd17a6c3767835d3",
           "path": "src/swarm/persist-bridge.mjs"
         },
         {
           "constantOnly": true,
-          "hash": "4fe92e7078210955bf2de0a65216b0692438d43d7043229a4114bb82152da14d",
+          "hash": "5a64b8d22c2e4fa5f56f269ece763eafb6923da6b54ead54da3991d540ffac25",
           "path": "src/tool-profiles.mjs"
         },
         {
@@ -7024,12 +7083,17 @@
               "line": 310
             },
             {
+              "in": "send",
+              "kind": "catch",
+              "line": 341
+            },
+            {
               "in": "loadClaims",
               "kind": "catch",
-              "line": 439
+              "line": 457
             }
           ],
-          "hash": "507301560c51f4e23efae5fdb7f6006bb7b5392c50e5cd36e33753816fc69cc8",
+          "hash": "c5b066ed21a20d79be64c58f5e8e0165f20fed4a165a0591601c00a2c68298a8",
           "path": "src/verify-claims.mjs"
         }
       ],
@@ -7041,14 +7105,14 @@
       "origin": "authored",
       "outsidePlaces": [
         {
-          "reads": 91,
+          "reads": 94,
           "where": [
             "caller"
           ],
-          "writes": 24
+          "writes": 25
         },
         {
-          "reads": 5,
+          "reads": 6,
           "where": [
             "caller",
             "cwd"
@@ -7122,7 +7186,7 @@
           "writes": 0
         },
         {
-          "reads": 12,
+          "reads": 13,
           "where": [
             "cwd"
           ],
@@ -7248,13 +7312,13 @@
           "writes": 1
         }
       ],
-      "outsideReads": 193,
-      "outsideWrites": 64,
+      "outsideReads": 198,
+      "outsideWrites": 65,
       "role": "code",
       "testRunners": [
         "node --test"
       ],
-      "testedBy": 83,
+      "testedBy": 84,
       "unresolvedNamed": [
         {
           "path": "src/knowledge/retrieve-for-dispatch.mjs",
@@ -7275,6 +7339,82 @@
         {
           "hash": "48d11cad824e23c56032b0a58690b4ad52dfd67840e3e151525fedd805d2be46",
           "path": "starter-pack/README.md"
+        },
+        {
+          "hash": "5de912bcd48d47c5eb15feab6481e724a5a117c99052bd42a9bf3bd54e61c446",
+          "path": "starter-pack/agents/brainstorm/context-analyst.md"
+        },
+        {
+          "hash": "c7f29d8140d964bd5d531699ce3736deb60699e55fce63077d8aedea792d6e6b",
+          "path": "starter-pack/agents/brainstorm/context-scout.md"
+        },
+        {
+          "hash": "54cb130a6ef2f799d5897b2ef32ef7055ecac258db8426e007144af41f917feb",
+          "path": "starter-pack/agents/brainstorm/contrarian-analyst.md"
+        },
+        {
+          "hash": "39a1b813dce7b62babb13ece7b4ada0cf65159cd75d305523e3e2fe65b650de6",
+          "path": "starter-pack/agents/brainstorm/contrarian-scout.md"
+        },
+        {
+          "hash": "e2766a42b453242f2ff865152c17ce85ef380be3c7dfcdc297ea035f92c79acd",
+          "path": "starter-pack/agents/brainstorm/creative-leap-scout.md"
+        },
+        {
+          "hash": "e790cc5969a1a01a6ec87876ea28624cab57ff9db7849d0891fb814a817db9ae",
+          "path": "starter-pack/agents/brainstorm/feasibility-scout.md"
+        },
+        {
+          "hash": "4f6e06fa60372986a4120d68fb9e180a6c6bb372a2731a14fa390a3eeb250f94",
+          "path": "starter-pack/agents/brainstorm/judge.md"
+        },
+        {
+          "hash": "b0a8b09b887035d31233bd488648cefa8e3927e38d0ac846da8835b20eb329fd",
+          "path": "starter-pack/agents/brainstorm/market-scout.md"
+        },
+        {
+          "hash": "b89100e45d6553e894f610b60172581d43c8cb26f9603356ffd25656cd5e29ba",
+          "path": "starter-pack/agents/brainstorm/mechanics-analyst.md"
+        },
+        {
+          "hash": "467d65558a540405a5c494a741d731407bb4d6265188f0bc01fd92118649ff03",
+          "path": "starter-pack/agents/brainstorm/mechanics-scout.md"
+        },
+        {
+          "hash": "e431cc09408536c088a13653eba49ac836c5129bad6e2f35f8d8a8fc84244d4b",
+          "path": "starter-pack/agents/brainstorm/moat-expander.md"
+        },
+        {
+          "hash": "9059e0e542ee92f12f1fbd7391ced77b6c186e9380f9c4418369d5a30dc3bedd",
+          "path": "starter-pack/agents/brainstorm/normalizer.md"
+        },
+        {
+          "hash": "de778b25238b2310b30d28e485fe3b5cc5443f861899a98418c8332eb92feff9",
+          "path": "starter-pack/agents/brainstorm/positioning-analyst.md"
+        },
+        {
+          "hash": "bbbbefbe671c5b551febda4c52c459c1d02c0c6efe666d02f189e8009c7acede",
+          "path": "starter-pack/agents/brainstorm/product-expander.md"
+        },
+        {
+          "hash": "71128c9f7088eae8a6d03994f16e195e7becc7df46b6af2a4148baefc8fb672f",
+          "path": "starter-pack/agents/brainstorm/quality-bar-scout.md"
+        },
+        {
+          "hash": "335bfec969af452a4203a20b71dfcd40cfb8e4432cf3fbd05e9a35c3a8a88e58",
+          "path": "starter-pack/agents/brainstorm/scenario-expander.md"
+        },
+        {
+          "hash": "df274489f14e2b01fa50e622ac9af7b50fdffc3894e9ade7ebc8f084b9ebd9b4",
+          "path": "starter-pack/agents/brainstorm/synthesizer.md"
+        },
+        {
+          "hash": "a82e7ada6a74af19282fd9ae68d6c5fa07b82477444db9a46200bbe0b4e3ac4d",
+          "path": "starter-pack/agents/brainstorm/user-value-analyst.md"
+        },
+        {
+          "hash": "ab5f23b1a772c8cbd1db170db535535e950c5a3f2cb818ae38ac5f62f1bd2708",
+          "path": "starter-pack/agents/brainstorm/user-value-scout.md"
         },
         {
           "hash": "05e1f0a90a17d12f4729e50b2ace433c64945ec18ef20507464974411cbd5974",
@@ -7405,6 +7545,34 @@
           "path": "starter-pack/agents/research/ux-researcher.md"
         },
         {
+          "hash": "9bd62750d54d26f44aa818f4c1365819cf35290a977859015725f02aec07350e",
+          "path": "starter-pack/agents/swarm/swarm-backend-agent.md"
+        },
+        {
+          "hash": "39862bd4e03a9e8d05cf77cb3d321c860144c11f6fce4b6daecabad781103d85",
+          "path": "starter-pack/agents/swarm/swarm-bridge-agent.md"
+        },
+        {
+          "hash": "d0d865d4cd487e89421637df57fcbb4b801f00bfd4bf0673d97771a288dd6d90",
+          "path": "starter-pack/agents/swarm/swarm-coordinator.md"
+        },
+        {
+          "hash": "cfd1e2b6826a40bc5871559a390918885104a0a340487ba3e877f8306d04adfe",
+          "path": "starter-pack/agents/swarm/swarm-frontend-agent.md"
+        },
+        {
+          "hash": "8d3ae7cb718e1d9eb5d2a243445a5363f04a494a55be7ec7541aad6164d3c0cd",
+          "path": "starter-pack/agents/swarm/swarm-infra-agent.md"
+        },
+        {
+          "hash": "77d479c887d62d726510892f5209966602f9901dc13d69514094abf19c54a8b8",
+          "path": "starter-pack/agents/swarm/swarm-synthesizer.md"
+        },
+        {
+          "hash": "f1cf02322de8a8859ba083aaf2bae5a62db5d1efbff4cd70be65cef2dd368b4f",
+          "path": "starter-pack/agents/swarm/swarm-tests-agent.md"
+        },
+        {
           "hash": "c7fa7f242310095eaa31288587f6077b40641254c8d463bc3a3f0a99d4cbeaa9",
           "path": "starter-pack/agents/treatment/coverage-auditor.md"
         },
@@ -7489,7 +7657,7 @@
           "path": "starter-pack/policy/specialist-tier.md"
         },
         {
-          "hash": "fcdee57f0c5cede63eacabba909d3168e67845e4e1b150fd38387e5fcf180f08",
+          "hash": "6963bdf56f933ef5a13bd86ac27bc865b3cd9065eae7da631086476c48c19968",
           "path": "starter-pack/policy/tool-permissions.md"
         },
         {
@@ -7549,8 +7717,8 @@
     },
     {
       "dynamicReads": 0,
-      "dynamicSpawns": 7,
-      "dynamicSpawnsInTests": 7,
+      "dynamicSpawns": 17,
+      "dynamicSpawnsInTests": 17,
       "dynamicWrites": 0,
       "entryPoints": [],
       "externals": 0,
@@ -7720,7 +7888,7 @@
           "testFramework": "node --test"
         },
         {
-          "hash": "893996b4055d8ed6f6603607a8235c79559b2a003cf2baba5cb4ceee24cfb14c",
+          "hash": "c084637f33efc1411869ac2614300d521316ce7fcbdf37b8d18d4f39c4e847d7",
           "importOrder": [
             "src/dossier-block.mjs",
             "src/crew-cmd.mjs"
@@ -7762,7 +7930,7 @@
           "testFramework": "node --test"
         },
         {
-          "hash": "986b89d3631c683d2e83acae43b31fbec3fa13970e1ca82ab2ce5b13416d0b57",
+          "hash": "8255b7bb3be690e9c6d9d2657a21212610255201ef94662f6f7ca3d7c5977d0d",
           "names": [
             "dossier/build-gallery.mjs",
             "dossier/data.js"
@@ -7901,7 +8069,7 @@
           "testFramework": "node --test"
         },
         {
-          "hash": "96369e1ccd1ce35fa0847044ee4534b2e51d9373f441a2087e6115cc19391d1f",
+          "hash": "0c10adfde50a5a54ef70ff75fc9c01158fb3c70baf4bc6e461b31b262c5f3521",
           "importsFiles": [
             "src/hooks.mjs",
             "src/tool-profiles.mjs"
@@ -7960,7 +8128,7 @@
           "testFramework": "node --test"
         },
         {
-          "hash": "c4de136fe154cbde28b75d8d8a444ea8c357dcabcdb3db744bc38a6d706cd3d0",
+          "hash": "3e362d72f3bc6c3a5533e59a5b0b8698e5876c589bd00c7957cc37781a9d9103",
           "importOrder": [
             "src/knowledge/render-knowledge-block.mjs",
             "src/dispatch.mjs"
@@ -7973,7 +8141,7 @@
           "testFramework": "node --test"
         },
         {
-          "hash": "8f63d2143afdece4206eb9b308c53d0542f45e9d05c066fddb505b90298b41c5",
+          "hash": "003e16e7278981369bd05fd318175f69e1821fce8778d36ffc472288fb96c4a7",
           "importOrder": [
             "src/knowledge/index.mjs",
             "src/dispatch.mjs",
@@ -8186,12 +8354,27 @@
           "testFramework": "node --test"
         },
         {
-          "hash": "a81dd95007675f706925dd4ec651d76bf305d71afb62c472058e65e2828fb4bb",
+          "hash": "34f896dacb2d2a541922196f4ed64bc584a34e518f50015b34dfd863b06c6494",
           "path": "test/review-ui-a11y.test.mjs",
           "testFramework": "node --test"
         },
         {
-          "hash": "06ab608702b22d51a9b86df5caf9fe125886ac27d9c254d458629e215ae797a7",
+          "hash": "faa87da2c8bfdb14ca4c405a1a29db13c959c36edb98659dd8c1a9e2730a2fd7",
+          "importOrder": [
+            "src/route.mjs",
+            "src/tool-profiles.mjs",
+            "src/hooks.mjs"
+          ],
+          "importsFiles": [
+            "src/hooks.mjs",
+            "src/route.mjs",
+            "src/tool-profiles.mjs"
+          ],
+          "path": "test/role-contract-parity.test.mjs",
+          "testFramework": "node --test"
+        },
+        {
+          "hash": "a1420f9af5162c8b897e6b24ba9dc486f5f0fe1a30a007647b5a88156049f4fe",
           "importsFiles": [
             "src/route.mjs"
           ],
@@ -8199,7 +8382,7 @@
           "testFramework": "node --test"
         },
         {
-          "hash": "4d1133e306ebd879eb901eb5304db88fc28d858205d1befe3146ba0bc77258cd",
+          "hash": "d19388a3cfca698ed390a261f09b52a34bde6633c8dfee143e6ccaaf0aabf047",
           "names": [
             "bin/roleos.mjs"
           ],
@@ -8257,15 +8440,18 @@
           "testFramework": "node --test"
         },
         {
-          "hash": "39389ee4f8e56eab27de99c9ce4957173363f273c7a520f44db20f0145b2e559",
+          "hash": "5197308edbb81b5b92824ddf2f2b91645e83a3989fac8c3e48405823726d6b8c",
           "importsFiles": [
             "src/session.mjs"
+          ],
+          "names": [
+            ".claude/hooks/pre-tool-use.mjs"
           ],
           "path": "test/session.test.mjs",
           "testFramework": "node --test"
         },
         {
-          "hash": "777a9093d4b02ca4d4c28098d029eccce3917b1c7c4647cfdb43dc8647642053",
+          "hash": "ff152599818d517abb04fe2bea2f2161cbd2b0a53bc50071db1621b05250736e",
           "path": "test/site-a11y.test.mjs",
           "testFramework": "node --test"
         },
@@ -8313,7 +8499,7 @@
           "testFramework": "node --test"
         },
         {
-          "hash": "81d36af55f2e98475b29fb48696e59db18ea296fcac9b0fba6c949e4fbf60a3d",
+          "hash": "2571f8b1f0bbe7bb96c49f5a20ea5ad435fb2c6eef07263589ad5cf01a564315",
           "importOrder": [
             "src/specialist/dispatch.mjs",
             "src/specialist/registry.mjs",
@@ -8448,7 +8634,7 @@
           "testFramework": "node --test"
         },
         {
-          "hash": "b18835231987c95dfb3a535f75947eb838dbc1d9a1f9220f663c6ec0dcbbd7c6",
+          "hash": "07d5ded46214eb06289438ca251bb61a4c3d457a6e51bc2fb709070fe2385e8d",
           "importOrder": [
             "src/swarm/exit-condition.mjs",
             "src/mission-run.mjs",
@@ -8463,7 +8649,7 @@
           "testFramework": "node --test"
         },
         {
-          "hash": "1ad533800be2819864c8be87df176cc25a807ca67c4721bff37006f3ff8ac023",
+          "hash": "eaf4eabf5a545c063fe9674aa936ace5753b32aa4604385b1d8a1d63c1c76d72",
           "importsFiles": [
             "src/swarm/persist-bridge.mjs"
           ],
@@ -8524,7 +8710,7 @@
           "testFramework": "node --test"
         },
         {
-          "hash": "398ee8c9f46fda148655f97c19782ea58a493187872710b0d9b293c5451b657f",
+          "hash": "8bac6a7bc9d9e381375a34cf691462a814892dd3047c3059ea36a4233aedb5fb",
           "importOrder": [
             "src/verify-claims.mjs",
             "src/verify-claims-cmd.mjs"
@@ -8532,6 +8718,9 @@
           "importsFiles": [
             "src/verify-claims-cmd.mjs",
             "src/verify-claims.mjs"
+          ],
+          "names": [
+            "bin/roleos.mjs"
           ],
           "path": "test/verify-claims.test.mjs",
           "testFramework": "node --test"
@@ -9462,7 +9651,7 @@
           "path": "tools/token-budget-dataset/harvester/split.py"
         },
         {
-          "hash": "a335a0ec2ee75f61825b043c63923200eaa6d8e4e370247f3dc954254e0ddc56",
+          "hash": "da8498a28ceb569a1c4d3d8a0458d41385a051498893ffea0971dddb22bb20f6",
           "path": "tools/token-budget-dataset/review-ui/index.html"
         },
         {
@@ -9967,15 +10156,7 @@
           "programs": [
             "npm"
           ],
-          "step": "Security audit (root)"
-        },
-        {
-          "dir": "",
-          "job": "test",
-          "programs": [
-            "npm"
-          ],
-          "step": "7"
+          "step": "6"
         },
         {
           "dir": "",
@@ -9989,9 +10170,9 @@
           "dir": "",
           "job": "test",
           "programs": [
-            "npm"
+            "node"
           ],
-          "step": "11"
+          "step": "CLI help smoke"
         },
         {
           "dir": "tools/token-budget-dataset",
@@ -10019,20 +10200,28 @@
           "step": "Install site dependencies"
         },
         {
-          "dir": "",
-          "job": "site",
-          "programs": [
-            "npm"
-          ],
-          "step": "Security audit (site)"
-        },
-        {
           "dir": "site",
           "job": "site",
           "programs": [
             "npm"
           ],
           "step": "Build Astro site"
+        },
+        {
+          "dir": "",
+          "job": "audit",
+          "programs": [
+            "npm"
+          ],
+          "step": "Security audit (root)"
+        },
+        {
+          "dir": "",
+          "job": "audit",
+          "programs": [
+            "npm"
+          ],
+          "step": "Security audit (site)"
         }
       ],
       "elsewhere": [],
@@ -10117,6 +10306,35 @@
         },
         {
           "basis": "declared",
+          "name": "audit",
+          "runsOn": [
+            {
+              "labels": [
+                "ubuntu-latest"
+              ],
+              "platform": {
+                "cpu": "x64",
+                "libc": "glibc",
+                "os": "linux"
+              }
+            }
+          ],
+          "setup": [
+            {
+              "ranges": [
+                {
+                  "from": "22",
+                  "range": ">=22.0.0 <23.0.0-0"
+                }
+              ],
+              "step": "1",
+              "uses": "actions/setup-node",
+              "version": "22"
+            }
+          ]
+        },
+        {
+          "basis": "declared",
           "name": "codecov",
           "runsOn": [
             {
@@ -10159,7 +10377,7 @@
         {
           "boundary": "test",
           "depth": 0,
-          "files": 86
+          "files": 87
         },
         {
           "boundary": "tools",
@@ -10534,6 +10752,12 @@
         {
           "job": "test",
           "matched": true,
+          "path": "test/role-contract-parity.test.mjs",
+          "runKind": "executes"
+        },
+        {
+          "job": "test",
+          "matched": true,
           "path": "test/route.test.mjs",
           "runKind": "executes"
         },
@@ -10750,7 +10974,7 @@
           "runKind": "executes"
         }
       ],
-      "runsCount": 96,
+      "runsCount": 97,
       "secrets": [],
       "sends": {
         "deploysPages": false,
@@ -10766,22 +10990,13 @@
       "tests": [
         {
           "coverage": true,
-          "files": 86,
+          "files": 87,
           "job": "test",
           "junit": true,
           "runner": "node --test",
-          "step": "7",
+          "step": "6",
           "through": [
             "npm test"
-          ]
-        },
-        {
-          "files": 86,
-          "job": "test",
-          "runner": "node --test",
-          "step": "11",
-          "through": [
-            "npm run verify"
           ]
         },
         {
@@ -11160,7 +11375,7 @@
         {
           "boundary": "test",
           "depth": 0,
-          "files": 86
+          "files": 87
         }
       ],
       "readers": [],
@@ -11515,6 +11730,12 @@
         {
           "job": "publish",
           "matched": true,
+          "path": "test/role-contract-parity.test.mjs",
+          "runKind": "executes"
+        },
+        {
+          "job": "publish",
+          "matched": true,
           "path": "test/route.test.mjs",
           "runKind": "executes"
         },
@@ -11711,7 +11932,7 @@
           "runKind": "executes"
         }
       ],
-      "runsCount": 90,
+      "runsCount": 91,
       "secrets": [],
       "sends": {
         "deploysPages": false,
@@ -11726,7 +11947,7 @@
       "stages": [],
       "tests": [
         {
-          "files": 86,
+          "files": 87,
           "job": "publish",
           "runner": "node --test",
           "step": "6",
@@ -11915,8 +12136,8 @@
   ],
   "engine": "1.28.0",
   "generatedFrom": {
-    "commit": "7edc4c86f68896d1a255b4434187e2a45c6afc30",
-    "tracked": 663
+    "commit": "c5f66e16562f6739958424fe18b4e703f97777ea",
+    "tracked": 690
   },
   "landings": [
     {
@@ -13175,6 +13396,12 @@
           "call": "readFileSync",
           "confidence": "ast",
           "fromTests": true
+        },
+        {
+          "by": "test/role-contract-parity.test.mjs",
+          "call": "readFileSync",
+          "confidence": "ast",
+          "fromTests": true
         }
       ],
       "target": "src/role-dossiers.json",
@@ -13304,6 +13531,36 @@
         }
       ],
       "target": "starter-pack",
+      "writers": []
+    },
+    {
+      "readers": [
+        {
+          "by": "test/role-contract-parity.test.mjs",
+          "call": "literal",
+          "confidence": "ast",
+          "fromTests": true
+        },
+        {
+          "by": "test/role-contract-parity.test.mjs",
+          "call": "readdirSync",
+          "confidence": "ast",
+          "fromTests": true
+        }
+      ],
+      "target": "starter-pack/agents",
+      "writers": []
+    },
+    {
+      "readers": [
+        {
+          "by": "test/role-contract-parity.test.mjs",
+          "call": "readFileSync",
+          "confidence": "ast",
+          "fromTests": true
+        }
+      ],
+      "target": "starter-pack/policy/tool-permissions.md",
       "writers": []
     },
     {
@@ -14075,7 +14332,7 @@
   ],
   "submodules": [],
   "symlinks": [],
-  "testFiles": 91,
+  "testFiles": 92,
   "testsNotRun": [
     "tools/conformance-dataset/live-tools/test_prep_inputs_empty.mjs"
   ],

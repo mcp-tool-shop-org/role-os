@@ -174,7 +174,29 @@ describe("evaluateExitCondition against planted wave-reports", () => {
       stage: "health-a",
     });
     assert.equal(result.pass, true);
+    assert.equal(result.verdict, "pass");
     assert.equal(result.reason, null);
+    assert.equal(result.blocking.length, 0);
+  });
+
+  it("e227c779: agrees with deriveVerdict on uppercase FIXED and ACCEPTED_RISK statuses", () => {
+    const run = swarmRun();
+    const upperClosed = JSON.stringify({
+      domain: "backend",
+      findings: [
+        { id: "F-upper-fixed", severity: "CRITICAL", status: "FIXED" },
+        { id: "F-upper-accepted", severity: "HIGH", status: "ACCEPTED_RISK" },
+      ],
+    });
+    plantWaveReports(run, "health-a", upperClosed);
+    const gate = run.steps.find((s) => s.isGate && s.stage === "health-a");
+    const result = evaluateExitCondition({
+      exitCondition: gate.exitCondition,
+      steps: run.steps,
+      stage: "health-a",
+    });
+    assert.equal(result.pass, true);
+    assert.equal(result.verdict, "pass");
     assert.equal(result.blocking.length, 0);
   });
 });
