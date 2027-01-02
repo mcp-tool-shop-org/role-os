@@ -325,7 +325,25 @@ export function callInternTool({ toolName, toolArgs, internCmd, timeoutMs = 240_
       }
     });
 
-    const send = (obj) => child.stdin.write(`${JSON.stringify(obj)}\n`);
+    // Guard against unhandled EPIPE / ERR_STREAM_DESTROYED if the MCP child exits early (28ddfc6a).
+    if (child.stdin) {
+      child.stdin.on("error", (err) => {
+        if (!settled && err && err.code !== "EPIPE" && err.code !== "ERR_STREAM_DESTROYED") {
+          finish({ ok: false, detail: `intern MCP stdin error: ${err.code || err.message}` });
+        }
+      });
+    }
+
+    const send = (obj) => {
+      if (settled || !child.stdin || child.stdin.destroyed) return;
+      try {
+        child.stdin.write(`${JSON.stringify(obj)}\n`);
+      } catch (err) {
+        if (!settled) {
+          finish({ ok: false, detail: `intern MCP stdin write failed: ${err.code || err.message}` });
+        }
+      }
+    };
     send({
       jsonrpc: "2.0",
       id: 0,

@@ -342,4 +342,30 @@ describe('review-ui keyboard, focus & dialogs (cffb007e)', () => {
     assert.doesNotMatch(HTML, /id="legend-close"[^>]*style="padding:2px 8px/);
     assert.match(HTML, /id="done-title"\s+tabindex="-1"/);
   });
+
+  it('unsticks bars at 400% zoom, matches shortcuts label-in-name, announces toasts, reflows 320px modal/done bar, and fixes primary hover contrast (47dc7ba2, ce2bdccd)', () => {
+    // 47dc7ba2: unstick topbar and verdict-dock on narrow/short viewports (e.g. 320x256 at 400% zoom)
+    const unstickMq = HTML.match(/@media\s*\(max-width:640px\),\s*\(max-height:480px\)\{([\s\S]*?)\n\s*\}/);
+    assert.ok(unstickMq, 'Expected @media (max-width:640px), (max-height:480px) unstick rule');
+    assert.match(unstickMq[1], /header\.topbar\{[^}]*position:\s*static/);
+    assert.match(unstickMq[1], /\.verdict-dock\{[^}]*position:\s*static/);
+
+    // ce2bdccd: hovered .btn.primary meets >= 4.5:1 contrast with white text
+    const hoverMatch = HTML.match(/\.btn\.primary:hover\{[^}]*background:(#[0-9a-fA-F]{3,6})/);
+    assert.ok(hoverMatch, 'Expected .btn.primary:hover hex background');
+    const hoverRatio = contrast('#ffffff', hoverMatch[1]);
+    assert.ok(hoverRatio >= 4.5, `.btn.primary:hover white on ${hoverMatch[1]} = ${hoverRatio.toFixed(2)}:1 (< 4.5:1)`);
+
+    // ce2bdccd: shortcuts button aria-label includes visible "Keys" text (WCAG 2.5.3)
+    assert.match(HTML, /id="legend-toggle"[^>]*aria-label="Keys\b/);
+    assert.match(HTML, /tgl\.setAttribute\("aria-label",\s*label\s*\+\s*" — keyboard shortcuts/);
+
+    // ce2bdccd: 320px modal stat grid & wrapping completion bar (WCAG 1.4.10)
+    assert.match(HTML, /\.sum-row\{display:grid;grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/);
+    assert.match(HTML, /@media\s*\(max-width:480px\)\{[\s\S]*?\.sum-row\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+    assert.match(HTML, /class="all-done-actions"[^>]*flex-wrap:wrap/);
+
+    // ce2bdccd: toast() forwards queue-boundary & export notices into #aria-live
+    assert.match(HTML, /function toast\(msg,\s*opts\)\{[\s\S]*?if\(!\(opts && opts\.silent\)\)\{\s*announce\(msg\);\s*\}/);
+  });
 });

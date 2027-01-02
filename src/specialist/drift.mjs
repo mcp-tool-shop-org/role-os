@@ -176,18 +176,27 @@ export function atcPredictedAccuracy(scores, threshold) {
 /** Equal-mass ECE over {conf, correct} pairs; bins below ECE_MIN_PER_BIN merge into the next. */
 export function eceEqualMass(pairs, nbins, minPerBin) {
   if (!Number.isFinite(nbins) || nbins < 1 || !Number.isFinite(minPerBin) || minPerBin < 1) return null;
-  const sorted = pairs.filter((p) => p && typeof p.conf === "number" && Number.isFinite(p.conf)).sort((a, b) => a.conf - b.conf);
-  const N = sorted.length;
+  const valid = [];
+  for (let i = 0; i < pairs.length; i++) {
+    const p = pairs[i];
+    if (p && typeof p.conf === "number" && Number.isFinite(p.conf)) valid.push(p);
+  }
+  const N = valid.length;
   if (N === 0) return null;
+  valid.sort((a, b) => a.conf - b.conf);
   const target = Math.max(minPerBin, Math.ceil(N / nbins));
-  let ece = 0, i = 0;
+  let ece = 0;
+  let i = 0;
   while (i < N) {
     let end = Math.min(N, i + target);
     if (N - end < minPerBin) end = N; // absorb a too-small tail
-    const grp = sorted.slice(i, end);
-    const acc = grp.filter((p) => p.correct).length / grp.length;
-    const conf = grp.reduce((s, p) => s + p.conf, 0) / grp.length;
-    ece += (grp.length / N) * Math.abs(acc - conf);
+    let correctSum = 0;
+    let confSum = 0;
+    for (let k = i; k < end; k++) {
+      if (valid[k].correct) correctSum += 1;
+      confSum += valid[k].conf;
+    }
+    ece += Math.abs(correctSum - confSum) / N;
     i = end;
   }
   return ece;
@@ -204,18 +213,93 @@ function mulberry32(seed) {
   };
 }
 
-/** Lower bound of a percentile-bootstrap CI on ECE (gate on the lower bound, Nixon 2019). */
+/**
+ * Lower bound of a percentile-bootstrap CI on ECE (gate on the lower bound, Nixon 2019).
+ * Pre-extracts and sorts typed arrays once outside the B-iteration bootstrap loop so
+ * each resample runs in O(N) with zero per-iteration allocations or re-sorting (82f2ee8d).
+ */
 export function eceBootstrapLowerCI(pairs, { nbins, minPerBin, B, alpha = 0.05 } = {}) {
   const N = pairs.length;
-  if (N === 0) return null;
-  const rand = mulberry32(N * 2654435761 + pairs.filter((p) => p.correct).length);
-  const samples = [];
-  for (let b = 0; b < B; b++) {
-    const resample = new Array(N);
-    for (let i = 0; i < N; i++) resample[i] = pairs[Math.floor(rand() * N)];
-    const e = eceEqualMass(resample, nbins, minPerBin);
-    if (e !== null) samples.push(e);
+  if (N === 0 || !Number.isFinite(nbins) || nbins < 1 || !Number.isFinite(minPerBin) || minPerBin < 1) {
+    return null;
   }
+  let correctCount = 0;
+  const validOrigIndices = [];
+  for (let i = 0; i < N; i++) {
+    const p = pairs[i];
+    if (p && p.correct) correctCount += 1;
+    if (p && typeof p.conf === "number" && Number.isFinite(p.conf)) {
+      validOrigIndices.push(i);
+    }
+  }
+  const M = validOrigIndices.length;
+  if (M === 0 || !Number.isFinite(B) || B <= 0) return null;
+
+  // Sort valid indices once by ascending confidence so each bootstrap resample
+  // can be tallied into a reusable Int32Array and binned in a single O(M) pass.
+  validOrigIndices.sort((i, j) => pairs[i].conf - pairs[j].conf);
+  const sortedConf = new Float64Array(M);
+  const sortedCorrect = new Uint8Array(M);
+  const origToRank = new Int32Array(N);
+  origToRank.fill(-1);
+  for (let r = 0; r < M; r++) {
+    const origIdx = validOrigIndices[r];
+    const p = pairs[origIdx];
+    sortedConf[r] = p.conf;
+    sortedCorrect[r] = p.correct ? 1 : 0;
+    origToRank[origIdx] = r;
+  }
+
+  const rand = mulberry32(N * 2654435761 + correctCount);
+  const counts = new Int32Array(M);
+  const samples = [];
+
+  for (let b = 0; b < B; b++) {
+    counts.fill(0);
+    let totalDrawn = 0;
+    for (let i = 0; i < N; i++) {
+      const rank = origToRank[Math.floor(rand() * N)];
+      if (rank >= 0) {
+        counts[rank] += 1;
+        totalDrawn += 1;
+      }
+    }
+    if (totalDrawn === 0) continue;
+
+    const target = Math.max(minPerBin, Math.ceil(totalDrawn / nbins));
+    let ece = 0;
+    let consumed = 0;
+    let binSize = 0;
+    let binConfSum = 0;
+    let binCorrectSum = 0;
+    let curBinTarget = totalDrawn - target < minPerBin ? totalDrawn : target;
+
+    for (let r = 0; r < M; r++) {
+      let c = counts[r];
+      if (c === 0) continue;
+      const conf = sortedConf[r];
+      const corr = sortedCorrect[r];
+      while (c > 0) {
+        const need = curBinTarget - binSize;
+        const take = c < need ? c : need;
+        binSize += take;
+        binConfSum += take * conf;
+        if (corr) binCorrectSum += take;
+        c -= take;
+        if (binSize === curBinTarget) {
+          ece += Math.abs(binCorrectSum - binConfSum) / totalDrawn;
+          consumed += binSize;
+          binSize = 0;
+          binConfSum = 0;
+          binCorrectSum = 0;
+          const remaining = totalDrawn - consumed;
+          curBinTarget = remaining - target < minPerBin ? remaining : target;
+        }
+      }
+    }
+    samples.push(ece);
+  }
+
   if (!samples.length) return null;
   samples.sort((a, b) => a - b);
   return samples[Math.floor((alpha / 2) * samples.length)];

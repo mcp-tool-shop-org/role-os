@@ -113,7 +113,7 @@
   .btn:hover{border-color:#3c4858;background:#1b212b;}
   .btn:active{transform:translateY(1px);}
   .btn.primary{background:#1f6feb;border-color:#388bfd;color:#fff;}
-  .btn.primary:hover{background:#2c7bf5;}
+  .btn.primary:hover{background:#1558c0;border-color:#58a6ff;color:#fff;}
   .btn:focus-visible,.verdict:focus-visible,a:focus-visible,input:focus-visible,
   .icon-btn:focus-visible,summary:focus-visible{outline:2px solid var(--focus);outline-offset:2px;}
   .btn .kbd-mini{font-family:var(--mono);font-size:10px;color:var(--ink-mut);
@@ -318,13 +318,13 @@
   .skip-note.show{display:block;}
 
   /* summary modal */
-  .modal{max-width:640px;width:100%;background:var(--panel);border:1px solid var(--line-2);
-    border-radius:16px;box-shadow:0 30px 80px rgba(0,0,0,.55);overflow:hidden;}
+  .modal{max-width:640px;width:100%;max-height:calc(100vh - 24px);overflow-y:auto;background:var(--panel);border:1px solid var(--line-2);
+    border-radius:16px;box-shadow:0 30px 80px rgba(0,0,0,.55);}
   .modal-head{display:flex;align-items:center;justify-content:space-between;padding:18px 22px;border-bottom:1px solid var(--line);}
   .modal-head h2{margin:0;font-size:18px;}
   .modal-body{padding:22px;}
-  .sum-row{display:flex;gap:14px;margin-bottom:20px;}
-  .sum-stat{flex:1;background:var(--bg-2);border:1px solid var(--line);border-radius:10px;padding:14px;text-align:center;}
+  .sum-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:20px;}
+  .sum-stat{min-width:0;background:var(--bg-2);border:1px solid var(--line);border-radius:10px;padding:14px;text-align:center;}
   .sum-stat .n{font-family:var(--mono);font-size:30px;font-weight:700;color:var(--ink);line-height:1;}
   .sum-stat .l{font-family:var(--mono);font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-mut);margin-top:7px;}
   .sum-stat.confirmed .n{color:var(--success);}
@@ -368,11 +368,26 @@
     .note-field{min-width:0;width:100%;}
     .legend{left:12px;right:12px;width:auto;}
   }
+  @media (max-width:640px), (max-height:480px){
+    html{scroll-padding-top:12px;scroll-padding-bottom:16px;}
+    header.topbar{position:static;}
+    .verdict-dock{position:static;background:var(--bg);border-top:1px solid var(--line);}
+    main{padding-bottom:24px;}
+    .toast{bottom:16px;}
+  }
+  @media (max-width:480px){
+    .overlay{padding:12px;}
+    .modal-head,.modal-body,.modal-foot{padding:14px;}
+    .sum-row{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
+    .sum-stat{padding:10px 8px;}
+    .sum-stat .n{font-size:24px;}
+  }
   @media (max-width:420px){
     .stack-legend{grid-template-columns:1fr;}
     .facts{grid-template-columns:1fr;}
     .btn{padding:7px 10px;font-size:12px;}
     .verdict{min-width:0;flex:1 1 calc(50% - 5px);}
+    .dist-row .dl{width:72px;font-size:11px;}
   }
 </style>
 </head>
@@ -406,7 +421,7 @@
       <button class="btn" id="btn-load" type="button">Load queue</button>
       <button class="btn" id="btn-export" type="button">Export resolved</button>
       <button class="btn" id="btn-summary" type="button" aria-haspopup="dialog">Summary</button>
-      <button class="btn" id="legend-toggle" type="button" aria-expanded="false" aria-controls="legend" style="display:none;">⌨ Keys</button>
+      <button class="btn" id="legend-toggle" type="button" aria-expanded="false" aria-controls="legend" aria-label="Keys — keyboard shortcuts" style="display:none;">⌨ Keys</button>
     </div>
   </header>
 
@@ -589,9 +604,10 @@
 
   /* ---------------- toast ---------------- */
   let toastT=null;
-  function toast(msg){
+  function toast(msg, opts){
     const el=$("#toast"); el.textContent=msg; el.classList.add("show");
     clearTimeout(toastT); toastT=setTimeout(()=>el.classList.remove("show"),1800);
+    if(!(opts && opts.silent)){ announce(msg); }
   }
   function announce(msg){ $("#aria-live").textContent=msg; }
 
@@ -630,7 +646,7 @@
     if(skipped) msg += " · "+skipped+" malformed skipped";
     const already = reviewedInQueueCount();
     if(already) msg += " · already reviewed: "+already;
-    toast(msg);
+    toast(msg, {silent:true});
     announce(msg);
   }
 
@@ -672,16 +688,22 @@
     try{
       const root = document.documentElement;
       if(!root || !root.style || typeof root.style.setProperty !== "function") return;
+      const gcs = (typeof window !== "undefined" && typeof window.getComputedStyle === "function")
+        ? window.getComputedStyle : null;
       const topbar = $("header.topbar");
       if(topbar && typeof topbar.getBoundingClientRect === "function"){
-        const th = Math.ceil(topbar.getBoundingClientRect().height || 0);
-        if(th > 0) root.style.setProperty("--topbar-h", th + "px");
+        const pos = gcs ? gcs(topbar).position : "sticky";
+        const th = pos === "sticky" || pos === "fixed"
+          ? Math.ceil(topbar.getBoundingClientRect().height || 0) : 0;
+        root.style.setProperty("--topbar-h", th + "px");
       }
       const dock = $("#verdict-dock");
       if(!dock || (dock.style && dock.style.display === "none")){
         root.style.setProperty("--dock-h", "0px");
       } else if(typeof dock.getBoundingClientRect === "function"){
-        const dh = Math.ceil(dock.getBoundingClientRect().height || 0);
+        const pos = gcs ? gcs(dock).position : "fixed";
+        const dh = pos === "fixed" || pos === "sticky"
+          ? Math.ceil(dock.getBoundingClientRect().height || 0) : 0;
         root.style.setProperty("--dock-h", dh + "px");
       }
     }catch(e){}
@@ -863,7 +885,7 @@
         '<div class="big">// queue complete</div>'+
         '<h2 id="done-title" tabindex="-1">All '+queue.length+' records reviewed</h2>'+
         '<p style="color:var(--ink-dim)">Open <b>Summary</b> to see the distribution, or <b>Export resolved</b> to download. You can still revisit any record with ← / →.</p>'+
-        '<div style="display:flex;gap:10px;justify-content:center;margin-top:18px">'+
+        '<div class="all-done-actions" style="display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:18px">'+
           '<button class="btn primary" id="done-export" type="button">Export resolved</button>'+
           '<button class="btn" id="done-summary" type="button">Summary</button>'+
           '<button class="btn" id="done-review" type="button">Re-review from start</button>'+
@@ -934,7 +956,7 @@
     };
     saveVerdicts();
     const verb = outcome===harv ? "confirmed" : "overrode → "+outcome;
-    toast(verb+"  ·  "+r.dispatch_id);
+    toast(verb+"  ·  "+r.dispatch_id, {silent:true});
     announce("Recorded "+outcome+" for "+r.dispatch_id);
     advance();
   }
@@ -1103,9 +1125,10 @@
     const tgl = $("#legend-toggle");
     if(chk) chk.checked = shortcutsEnabled;
     if(tgl){
+      const label = shortcutsEnabled ? "Keys" : "Keys (off)";
       tgl.dataset.shortcuts = shortcutsEnabled ? "on" : "off";
-      tgl.setAttribute("aria-label", "Keyboard shortcuts (single-key shortcuts " + (shortcutsEnabled ? "enabled" : "disabled") + ")");
-      tgl.textContent = shortcutsEnabled ? "⌨ Keys" : "⌨ Keys (off)";
+      tgl.setAttribute("aria-label", label + " — keyboard shortcuts (single-key shortcuts " + (shortcutsEnabled ? "enabled" : "disabled") + ")");
+      tgl.textContent = "⌨ " + label;
     }
   }
   function closeLegend(restoreFocus){

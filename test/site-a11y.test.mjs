@@ -123,11 +123,13 @@ describe('Site dependencies & CI governance (d09f884f, 460a1518, 09fec814)', () 
         `Expected ${pkg} >= ${minVer}, got ${actual}`,
       );
     }
+    assert.ok(SITE_PKG.engines?.node, 'Expected engines.node in site/package.json');
     assert.ok(SITE_PKG.overrides, 'Expected targeted overrides in site/package.json');
     const minOverrides = {
       'postcss-selector-parser': '7.2.1',
       'css-what': '8.1.0',
       domutils: '4.1.2',
+      'js-yaml': '4.3.3',
       semver: '7.8.6',
     };
     for (const [pkg, minVer] of Object.entries(minOverrides)) {
@@ -139,8 +141,14 @@ describe('Site dependencies & CI governance (d09f884f, 460a1518, 09fec814)', () 
     }
   });
 
-  it('tests active Node LTS versions (20, 22) and runs npm audit for root and site in CI', () => {
+  it('tests active Node LTS versions (20, 22), isolates npm audit, and avoids doubled verify test runs (72b18f55, 85683766)', () => {
     assert.match(CI_YML, /node-version:\s*\[.*20.*,\s*22\]/);
+    assert.match(CI_YML, /^\s{2}audit:/m, 'Expected isolated audit job in ci.yml');
+    const testJob = CI_YML.slice(CI_YML.indexOf('  test:'), CI_YML.indexOf('  site:'));
+    assert.doesNotMatch(testJob, /npm audit/, 'test job must not run blocking inline npm audit');
+    assert.doesNotMatch(testJob, /npm run verify/, 'test job must not re-run full test suite via npm run verify');
+    const siteJob = CI_YML.slice(CI_YML.indexOf('  site:'), CI_YML.indexOf('  audit:'));
+    assert.doesNotMatch(siteJob, /npm .*audit/, 'site job must not run blocking inline npm audit');
     assert.match(CI_YML, /npm audit --audit-level=moderate/);
     assert.match(CI_YML, /npm --prefix site audit --audit-level=moderate/);
   });

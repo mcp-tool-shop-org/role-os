@@ -89,6 +89,54 @@ describe("scaffoldClaude", () => {
     const result = scaffoldClaude(TEST_DIR, { force: true });
     assert.ok(result.created.some(s => s.includes("roleos-route")));
   });
+
+  it("a7f54cad: merges Role OS hooks into existing settings.local.json without clobbering loadout-os hooks or settings (default and --force)", () => {
+    setup();
+    mkdirSync(join(TEST_DIR, ".claude"), { recursive: true });
+    const settingsPath = join(TEST_DIR, ".claude", "settings.local.json");
+    const loadoutSettings = {
+      permissions: { allow: ["Read"] },
+      hooks: {
+        UserPromptSubmit: [
+          { matcher: "", hooks: [{ type: "command", command: "node ~/.claude/loadout-hook/loadout-hook.mjs" }] },
+        ],
+        PreToolUse: [
+          { matcher: "Bash|Write|Edit", hooks: [{ type: "command", command: "loadout-os hook pre-tool --mode enforce" }] },
+        ],
+      },
+    };
+    writeFileSync(settingsPath, JSON.stringify(loadoutSettings, null, 2));
+
+    // 1. Default scaffold merges Role OS hooks alongside loadout-os hooks instead of skipping
+    const res1 = scaffoldClaude(TEST_DIR);
+    assert.ok(res1.created.some(s => s.includes("settings.local.json")));
+    const merged1 = JSON.parse(readFileSync(settingsPath, "utf-8"));
+    assert.deepEqual(merged1.permissions, { allow: ["Read"] });
+    const preCmds1 = merged1.hooks.PreToolUse.flatMap(e => e.hooks.map(h => h.command));
+    assert.ok(preCmds1.includes("loadout-os hook pre-tool --mode enforce"), "loadout-os PreToolUse hook preserved");
+    assert.ok(preCmds1.includes("node .claude/hooks/pre-tool-use.mjs"), "Role OS PreToolUse hook added");
+    const upsCmds1 = merged1.hooks.UserPromptSubmit.flatMap(e => e.hooks.map(h => h.command));
+    assert.ok(upsCmds1.includes("node ~/.claude/loadout-hook/loadout-hook.mjs"), "loadout-os UserPromptSubmit preserved");
+    assert.ok(upsCmds1.includes("node .claude/hooks/prompt-submit.mjs"), "Role OS UserPromptSubmit added");
+
+    // 2. Second run without --force is idempotent (no duplicate Role OS entries)
+    const res2 = scaffoldClaude(TEST_DIR);
+    assert.ok(res2.skipped.some(s => s.includes("settings.local.json")));
+    const merged2 = JSON.parse(readFileSync(settingsPath, "utf-8"));
+    assert.equal(merged2.hooks.PreToolUse.length, 2);
+
+    // 3. --force updates Role OS hooks cleanly while STILL preserving loadout-os hooks and permissions
+    merged2.hooks.PreToolUse[1].matcher = "stale-matcher";
+    writeFileSync(settingsPath, JSON.stringify(merged2, null, 2));
+    const res3 = scaffoldClaude(TEST_DIR, { force: true });
+    assert.ok(res3.created.some(s => s.includes("settings.local.json")));
+    const merged3 = JSON.parse(readFileSync(settingsPath, "utf-8"));
+    assert.deepEqual(merged3.permissions, { allow: ["Read"] });
+    const preCmds3 = merged3.hooks.PreToolUse.flatMap(e => e.hooks.map(h => h.command));
+    assert.ok(preCmds3.includes("loadout-os hook pre-tool --mode enforce"), "--force must preserve non-Role-OS hooks");
+    assert.equal(merged3.hooks.PreToolUse.length, 2);
+    assert.notEqual(merged3.hooks.PreToolUse[1].matcher, "stale-matcher");
+  });
 });
 
 // ── doctor ────────────────────────────────────────────────────────────────────

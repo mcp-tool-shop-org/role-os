@@ -83,30 +83,92 @@ export function scaffoldClaude(cwd, options = {}) {
   created.push(...hookResult.created);
   skipped.push(...hookResult.skipped);
 
-  // 6. Settings.json with hooks config
+  // 6. Settings.local.json with hooks config — merge cleanly with existing
+  // non-Role-OS hooks (e.g. loadout-os) instead of skipping or clobbering (a7f54cad).
   const settingsPath = join(cwd, ".claude", "settings.local.json");
-  if (!existsSync(settingsPath) || options.force) {
-    const hooksConfig = generateHooksConfig();
-    writeFileSync(settingsPath, JSON.stringify(hooksConfig, null, 2));
+  const roleOsHooksConfig = generateHooksConfig();
+  if (!existsSync(settingsPath)) {
+    writeFileSync(settingsPath, JSON.stringify(roleOsHooksConfig, null, 2));
     created.push(".claude/settings.local.json");
   } else {
-    // Check if hooks are already configured
+    let parsed = null;
     try {
-      const existing = JSON.parse(readFileSync(settingsPath, "utf-8"));
-      if (!existing.hooks) {
-        const hooksConfig = generateHooksConfig();
-        existing.hooks = hooksConfig.hooks;
-        writeFileSync(settingsPath, JSON.stringify(existing, null, 2));
-        created.push(".claude/settings.local.json (hooks added)");
+      const raw = JSON.parse(readFileSync(settingsPath, "utf-8"));
+      if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+        parsed = raw;
+      }
+    } catch {
+      parsed = null;
+    }
+
+    if (!parsed) {
+      if (options.force) {
+        writeFileSync(settingsPath, JSON.stringify(roleOsHooksConfig, null, 2));
+        created.push(".claude/settings.local.json");
+      } else {
+        skipped.push(".claude/settings.local.json (could not parse existing)");
+      }
+    } else {
+      const { merged, changed } = mergeHooksIntoSettings(parsed, roleOsHooksConfig.hooks, {
+        force: Boolean(options.force),
+      });
+      if (changed) {
+        writeFileSync(settingsPath, JSON.stringify(merged, null, 2));
+        created.push(".claude/settings.local.json (hooks merged)");
       } else {
         skipped.push(".claude/settings.local.json (hooks already configured)");
       }
-    } catch {
-      skipped.push(".claude/settings.local.json (could not parse existing)");
     }
   }
 
   return { created, skipped };
+}
+
+function isRoleOsHookEntry(entry, roleOsCommand) {
+  if (!entry || typeof entry !== "object") return false;
+  const list = Array.isArray(entry.hooks) ? entry.hooks : [];
+  return list.some((h) => h && typeof h.command === "string" && h.command.trim() === roleOsCommand);
+}
+
+/**
+ * Merge Role OS hook entries into an existing Claude settings object while
+ * preserving all unrelated settings keys and non-Role-OS hooks (such as loadout-os).
+ *
+ * @param {Record<string, any>} existing
+ * @param {Record<string, any[]>} roleOsHooks
+ * @param {{ force?: boolean }} [opts]
+ * @returns {{ merged: Record<string, any>, changed: boolean }}
+ */
+export function mergeHooksIntoSettings(existing, roleOsHooks, { force = false } = {}) {
+  const baseHooks =
+    existing.hooks && typeof existing.hooks === "object" && !Array.isArray(existing.hooks)
+      ? existing.hooks
+      : {};
+  const nextHooks = { ...baseHooks };
+  let changed = !existing.hooks || typeof existing.hooks !== "object" || Array.isArray(existing.hooks);
+
+  for (const [eventName, desiredEntries] of Object.entries(roleOsHooks)) {
+    const currentList = Array.isArray(baseHooks[eventName]) ? [...baseHooks[eventName]] : [];
+    for (const desired of desiredEntries) {
+      const desiredCmd = desired?.hooks?.[0]?.command?.trim() || "";
+      const existingIdx = desiredCmd
+        ? currentList.findIndex((item) => isRoleOsHookEntry(item, desiredCmd))
+        : -1;
+      if (existingIdx === -1) {
+        currentList.push(desired);
+        changed = true;
+      } else if (force && JSON.stringify(currentList[existingIdx]) !== JSON.stringify(desired)) {
+        currentList[existingIdx] = desired;
+        changed = true;
+      }
+    }
+    nextHooks[eventName] = currentList;
+  }
+
+  return {
+    merged: { ...existing, hooks: nextHooks },
+    changed,
+  };
 }
 
 // ── roleos doctor ─────────────────────────────────────────────────────────────

@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, writeFileSync, rmSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
@@ -9,6 +10,7 @@ import {
   gateClaims,
   runClaimsGate,
   resolveInternCmd,
+  callInternTool,
   MAX_CLAIMS,
 } from "../src/verify-claims.mjs";
 import { exitCodeFor } from "../src/verify-claims-cmd.mjs";
@@ -364,5 +366,142 @@ describe("resolveInternCmd", () => {
   it("an explicit .js entry runs under the current node (Windows cannot exec a script)", () => {
     const r = resolveInternCmd("E:/AI/ollama-intern-mcp/dist/index.js");
     assert.deepEqual(r, { cmd: process.execPath, args: ["E:/AI/ollama-intern-mcp/dist/index.js"] });
+  });
+});
+
+// ── callInternTool & verify-* CLI wrapper coverage (28ddfc6a) ──────────────────────────────────
+
+describe("callInternTool & verify CLI commands (28ddfc6a)", () => {
+  const BIN = join(process.cwd(), "bin", "roleos.mjs");
+
+  it("callInternTool handles happy JSON-RPC, structured isError, JSON-RPC error, early exit (no EPIPE crash), and timeout", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "roleos-intern-mcp-"));
+    try {
+      // 1. Happy JSON-RPC mock server
+      const okServer = join(dir, "ok-server.js");
+      writeFileSync(
+        okServer,
+        `process.stdin.setEncoding("utf8");
+         let b = "";
+         process.stdin.on("data", (c) => {
+           b += c;
+           for (const l of b.split("\\n")) {
+             if (!l.trim()) continue;
+             const m = JSON.parse(l);
+             if (m.id === 1) {
+               const env = { result: { claims: [], panel: [], weak: false } };
+               process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: JSON.stringify(env) }] } }) + "\\n");
+             }
+           }
+         });`,
+      );
+      const okRes = await callInternTool({ toolName: "ollama_verify_claims", toolArgs: {}, internCmd: okServer, timeoutMs: 5000 });
+      assert.equal(okRes.ok, true);
+      assert.ok(okRes.envelope && okRes.envelope.result);
+
+      // 2. Structured tool isError
+      const errServer = join(dir, "err-server.js");
+      writeFileSync(
+        errServer,
+        `process.stdin.setEncoding("utf8");
+         process.stdin.on("data", () => {
+           const payload = { code: "CLOUD_NOT_CONFIGURED", message: "No key", hint: "Set OLLAMA_API_KEY" };
+           process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { isError: true, content: [{ type: "text", text: JSON.stringify(payload) }] } }) + "\\n");
+         });`,
+      );
+      const errRes = await callInternTool({ toolName: "ollama_verify_claims", toolArgs: {}, internCmd: errServer, timeoutMs: 5000 });
+      assert.equal(errRes.ok, false);
+      assert.equal(errRes.code, "CLOUD_NOT_CONFIGURED");
+
+      // 3. Immediate early exit -> must resolve cleanly as { ok: false } without unhandled EPIPE crash
+      const earlyExit = join(dir, "early-exit.js");
+      writeFileSync(earlyExit, `process.stderr.write("boom early exit\\n"); process.exit(1);`);
+      const exitRes = await callInternTool({
+        toolName: "ollama_verify_claims",
+        toolArgs: { big: "x".repeat(4096) },
+        internCmd: earlyExit,
+        timeoutMs: 5000,
+      });
+      assert.equal(exitRes.ok, false);
+      assert.match(exitRes.detail, /exited|stdin/);
+
+      // 4. Timeout
+      const hangServer = join(dir, "hang-server.js");
+      writeFileSync(hangServer, `setTimeout(() => {}, 10000);`);
+      const toRes = await callInternTool({ toolName: "ollama_verify_claims", toolArgs: {}, internCmd: hangServer, timeoutMs: 120 });
+      assert.equal(toRes.ok, false);
+      assert.match(toRes.detail, /timed out/i);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("roleos verify-claims and verify-citations validate args/files, write receipts, and return documented exit codes", () => {
+    const dir = mkdtempSync(join(tmpdir(), "roleos-verify-cli-"));
+    try {
+      // verify-claims validation failures
+      assert.equal(spawnSync(process.execPath, [BIN, "verify-claims"], { encoding: "utf8" }).status, 1);
+      assert.equal(spawnSync(process.execPath, [BIN, "verify-claims", join(dir, "missing.json")], { encoding: "utf8" }).status, 1);
+      const txtFile = join(dir, "claims.txt");
+      writeFileSync(txtFile, "not json");
+      assert.equal(spawnSync(process.execPath, [BIN, "verify-claims", txtFile], { encoding: "utf8" }).status, 1);
+
+      const claimsJson = join(dir, "claims.json");
+      writeFileSync(claimsJson, JSON.stringify([{ id: "c1", statement: "Claim one" }]));
+      assert.equal(
+        spawnSync(process.execPath, [BIN, "verify-claims", claimsJson, "--reference", join(dir, "no-ref.txt")], { encoding: "utf8" }).status,
+        1,
+      );
+
+      // verify-claims happy path against mock MCP server (both --json and human report + receipt)
+      const mockMcp = join(dir, "mock-mcp.js");
+      const mockEnv = envelopeOf(verifyResult());
+      writeFileSync(
+        mockMcp,
+        `process.stdin.setEncoding("utf8");
+         let b = "";
+         process.stdin.on("data", (c) => {
+           b += c;
+           for (const l of b.split("\\n")) {
+             if (!l.trim()) continue;
+             const m = JSON.parse(l);
+             if (m.id === 1) {
+               process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: ${JSON.stringify(JSON.stringify(mockEnv))} }] } }) + "\\n");
+             }
+           }
+         });`,
+      );
+      const receiptPath = join(dir, "out.claims-receipt.json");
+      const okJson = spawnSync(
+        process.execPath,
+        [BIN, "verify-claims", claimsJson, "--intern-cmd", mockMcp, "--receipt", receiptPath, "--json"],
+        { encoding: "utf8" },
+      );
+      assert.equal(okJson.status, 0, okJson.stderr);
+      assert.equal(JSON.parse(okJson.stdout).verdict, "accept");
+      assert.equal(existsSync(receiptPath), true);
+
+      const okHuman = spawnSync(
+        process.execPath,
+        [BIN, "verify-claims", claimsJson, "--intern-cmd", mockMcp, "--no-receipt"],
+        { encoding: "utf8" },
+      );
+      assert.equal(okHuman.status, 0, okHuman.stderr);
+      assert.match(okHuman.stdout, /roleos verify-claims — ACCEPT/);
+      assert.match(okHuman.stdout, /Verdicts: 1 CONFIRMED/);
+
+      // verify-citations validation failures & no-citations exit code 2
+      assert.equal(spawnSync(process.execPath, [BIN, "verify-citations"], { encoding: "utf8" }).status, 1);
+      assert.equal(spawnSync(process.execPath, [BIN, "verify-citations", join(dir, "missing.md")], { encoding: "utf8" }).status, 1);
+      assert.equal(spawnSync(process.execPath, [BIN, "verify-citations", txtFile], { encoding: "utf8" }).status, 1);
+
+      const emptyDispatch = join(dir, "empty-dispatch.md");
+      writeFileSync(emptyDispatch, "# Dispatch\n\nNo citations in this prose.\n");
+      const noCit = spawnSync(process.execPath, [BIN, "verify-citations", emptyDispatch, "--no-receipt"], { encoding: "utf8" });
+      assert.equal(noCit.status, 2, `expected exit 2 for no citations, got ${noCit.status}: ${noCit.stderr}`);
+      assert.match(noCit.stdout, /roleos verify-citations/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

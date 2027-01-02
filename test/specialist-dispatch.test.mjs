@@ -555,3 +555,67 @@ describe("dispatchSpecialist — field-input logging", () => {
     } finally { cleanup(); }
   });
 });
+
+// ── Corrupt-state fallback preserves sticky halts and routes back to Claude (458bb073) ────────
+
+describe("dispatchSpecialist — corrupt state fallback (458bb073)", () => {
+  it("routes to Claude with state_unreadable on corrupt JSON state without calling specialist or wiping state file", async () => {
+    const { paths, cleanup } = tmpDir();
+    try {
+      writeRegistry(paths.registry);
+      const corruptRaw = "{ not valid json — sticky halt must not be wiped";
+      writeFileSync(paths.state, corruptRaw, "utf8");
+
+      let httpCalled = false;
+      const { result, receipt, shadowProbe } = await dispatchSpecialist({
+        role: "Verifier",
+        input: { claim: "c1" },
+        claudeFn: async () => "claude-safe-fallback",
+        traceId: "t-corrupt-1",
+        nowIso: NOW,
+        paths,
+        classifier: PASS,
+        httpFn: async () => {
+          httpCalled = true;
+          return { ok: true, status: 200, json: { verdict: "bad", adapter_id: "adapter-1" }, error: null };
+        },
+      });
+
+      assert.equal(httpCalled, false, "specialist backend must never be called when state is corrupt");
+      assert.equal(result, "claude-safe-fallback");
+      assert.equal(shadowProbe, null);
+      assert.equal(receipt.route, "claude");
+      assert.equal(receipt.source, "claude");
+      assert.equal(receipt.decision.reason, "state_unreadable");
+      assert.match(receipt.decision.detail, /STATE_PARSE_ERROR/);
+      // Corrupt state file must remain untouched on disk (never silently reset to emptyState)
+      const { readFileSync } = await import("node:fs");
+      assert.equal(readFileSync(paths.state, "utf8"), corruptRaw);
+    } finally { cleanup(); }
+  });
+
+  it("routes to Claude with state_unreadable on schema-mismatched state file", async () => {
+    const { paths, cleanup } = tmpDir();
+    try {
+      writeRegistry(paths.registry);
+      writeFileSync(paths.state, JSON.stringify({ schema: "wrong-schema/v99", halts: {} }), "utf8");
+
+      const { result, receipt } = await dispatchSpecialist({
+        role: "Verifier",
+        input: { claim: "c2" },
+        claudeFn: async () => "claude-schema-fallback",
+        traceId: "t-corrupt-2",
+        nowIso: NOW,
+        paths,
+        classifier: PASS,
+        httpFn: specialistOk(),
+      });
+
+      assert.equal(result, "claude-schema-fallback");
+      assert.equal(receipt.route, "claude");
+      assert.equal(receipt.source, "claude");
+      assert.equal(receipt.decision.reason, "state_unreadable");
+      assert.match(receipt.decision.detail, /STATE_SCHEMA_MISMATCH/);
+    } finally { cleanup(); }
+  });
+});

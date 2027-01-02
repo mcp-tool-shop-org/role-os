@@ -163,3 +163,70 @@ describe("roleos friction CLI", () => {
     assert.ok(out.includes("Friction score:"));
   });
 });
+
+// ── run show, resume, interventions & abandon (458bb073) ─────────────────────
+
+describe("roleos run recovery & intervention commands (458bb073)", () => {
+  beforeEach(setup);
+  afterEach(teardown);
+
+  function extractRunId(output) {
+    const m = output.match(/Created run:\s*(\S+)/);
+    assert.ok(m, `expected Created run id in:\n${output}`);
+    return m[1];
+  }
+
+  it("covers run show, resume, next advancement, reroute, escalate, block, reopen, abandon, and by-id report/friction", () => {
+    const created = run('run "fix the crash in save handler"');
+    const id = extractRunId(created);
+
+    // run show <id>
+    const shown = run(`run show ${id}`);
+    assert.ok(shown.includes(id));
+
+    // resume while running
+    const resumed = run(`resume ${id}`);
+    assert.ok(resumed.includes("Run already active"));
+
+    // complete step 0 and advance with next
+    run("complete step0.md Done step 0");
+    const advanced = run("next");
+    assert.ok(advanced.includes("Started step 1"));
+
+    // reroute step 1, block step 1, escalate, reopen step 0
+    const rerouted = run('reroute 1 "Test Engineer" Better fit for verification');
+    assert.ok(rerouted.includes("Rerouted step 1"));
+
+    const blocked = run('block 1 "Waiting on fixture"');
+    assert.ok(blocked.includes("Blocked step 1"));
+
+    const escalated = run('escalate "Test Engineer" "Critic Reviewer" "blocked_step" "Review blocker"');
+    assert.ok(escalated.includes("Escalation") || escalated.includes("Escalated"));
+
+    const reopened = run('reopen 0 "Need extra trace"');
+    assert.ok(reopened.includes("Re-opened step 0"));
+
+    // by-id explain, report, friction
+    assert.ok(run(`explain ${id}`).includes(id));
+    assert.ok(run(`report ${id}`).includes("Run Report"));
+    assert.ok(run(`friction ${id}`).includes("Friction Report"));
+
+    // abandon by-id and verify resume rejects terminal state
+    const abandoned = run(`abandon ${id}`);
+    assert.ok(abandoned.includes(`Abandoned run ${id}`));
+    const afterResume = run(`resume ${id}`);
+    assert.ok(afterResume.includes("cannot resume"));
+  });
+
+  it("fails cleanly on missing run IDs and missing arguments", () => {
+    for (const bad of ["run show", "run show nonexistent-id", "resume nonexistent-id", "explain nonexistent-id", "complete", "fail onlyone", "retry", "reroute 0 onlytwo", "escalate a b c", "block 0", "reopen 0", "abandon a b", "abandon nonexistent-id"]) {
+      let failed = false;
+      try {
+        run(bad);
+      } catch (err) {
+        failed = err.status === 1;
+      }
+      assert.equal(failed, true, `expected exit 1 for: roleos ${bad}`);
+    }
+  });
+});

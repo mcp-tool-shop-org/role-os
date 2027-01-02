@@ -13,10 +13,11 @@
  * @param {string} status - Knowledge status: strong | weak | stale | conflicted | none
  * @returns {Object} The mutated packet (for chaining)
  */
-export function attachBundleToPacket(packet, bundle, status) {
+export function attachBundleToPacket(packet, bundle, status, overlayPolicy = null) {
   packet.knowledge = {
     retrieval_bundle: bundle,
     status,
+    ...(overlayPolicy && typeof overlayPolicy === "object" ? { overlay_policy: overlayPolicy } : {}),
   };
   return packet;
 }

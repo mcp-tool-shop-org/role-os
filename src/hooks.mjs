@@ -396,8 +396,9 @@ export function onPreToolUse(input, opts = {}) {
     return { deny: { reason: envelope.reason } };
   }
 
-  // 4. Capability gate (opt-in via ROLEOS_CAPABILITY_GATE, fail-closed).
-  const cap = capabilityGate(cwd, toolName, input.tool_input, opts);
+  // 4. Capability gate (opt-in via ROLEOS_CAPABILITY_GATE, fail-closed;
+  // skipControlCheck avoids repeating Step 1's full control-file scan — 8905b80a).
+  const cap = capabilityGate(cwd, toolName, input.tool_input, { ...opts, skipControlCheck: true });
   if (cap.denied) return { deny: { reason: cap.reason } };
 
   // Record tool usage for permitted calls (never crashes the hook on transient I/O errors).
@@ -699,8 +700,9 @@ try {
     }
   }
 
-  // 4. Capability gate (opt-in via ROLEOS_CAPABILITY_GATE, FAIL-CLOSED).
-  const cap = capabilityGate(cwd, toolName, input.tool_input);
+  // 4. Capability gate (opt-in via ROLEOS_CAPABILITY_GATE, FAIL-CLOSED;
+  // Step 1 already ran checkControlFileProtection on this event).
+  const cap = capabilityGate(cwd, toolName, input.tool_input, { skipControlCheck: true });
   if (cap.denied) {
     process.stderr.write((cap.reason || "Tool call denied by Role OS capability gate.") + "\\n");
     process.exit(2);

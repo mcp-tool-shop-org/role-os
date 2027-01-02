@@ -415,4 +415,30 @@ describe("manifest knowledge posture", () => {
     });
     assert.ok(manifest.steps[0].knowledge.warning_codes.includes("STALE_DOMINANT"));
   });
+
+  it("60e19758: renderKnowledgeBlock honors overlay max_selected_chunks and renders synthesis_policy", () => {
+    const tenChunks = Array.from({ length: 10 }, (_, i) =>
+      makeChunk({ chunk_id: `ov-${i}`, title: `Overlay Doc ${i}`, citation: `Overlay Doc ${i} [owasp]` }),
+    );
+    const pk = {
+      ...makePacketKnowledge("strong", { selected: tenChunks }),
+      overlay_policy: {
+        max_selected_chunks: 9,
+        synthesis_policy: {
+          prioritize: ["risk identification", "exploit plausibility"],
+          avoid: ["brand framing"],
+          required_evidence_kinds: ["reference", "precedent"],
+          citation_style: "inline",
+        },
+      },
+    };
+    const block = renderKnowledgeBlock(pk);
+    const evidenceLines = block.match(/^\d+\.\s+\[/gm);
+    assert.equal(evidenceLines.length, 9, "must honor overlay max_selected_chunks instead of hardcoded 6");
+    assert.ok(block.includes("### Synthesis Guidance"));
+    assert.ok(block.includes("Prioritize: risk identification, exploit plausibility"));
+    assert.ok(block.includes("Avoid: brand framing"));
+    assert.ok(block.includes("Required evidence kinds: reference, precedent"));
+    assert.ok(block.includes("Citation style: inline"));
+  });
 });

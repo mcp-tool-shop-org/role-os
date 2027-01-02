@@ -208,4 +208,21 @@ describe('Crew Dossier landmarks, headings, focus & ARIA (e6556718)', () => {
     assert.match(HTML, /\.tile\{[^}]*scroll-margin-top:64px/);
     assert.match(HTML, /\.back-btn\{[^}]*scroll-margin-top:64px/);
   });
+
+  it('meets >= 4.5:1 AA contrast for .portrait .gstamp over pure white worst-case portrait background (e5bb3411)', () => {
+    const gstampRule = HTML.match(/\.portrait\s+\.gstamp\{([^}]*)\}/);
+    assert.ok(gstampRule, 'Expected .portrait .gstamp CSS rule');
+    const bgRgba = gstampRule[1].match(/background\s*:\s*rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([\d.]+)\s*\)/);
+    assert.ok(bgRgba, 'Expected rgba background on .portrait .gstamp');
+    const hex = '#' + [bgRgba[1], bgRgba[2], bgRgba[3]]
+      .map((n) => Number(n).toString(16).padStart(2, '0'))
+      .join('');
+    const alpha = parseFloat(bgRgba[4]);
+    const effOnWhite = blend(hex, '#ffffff', alpha);
+    const ratio = contrast('#ffffff', effOnWhite);
+    assert.ok(
+      ratio >= 4.5,
+      `.gstamp white on rgba(${bgRgba[1]},${bgRgba[2]},${bgRgba[3]},${alpha}) over #ffffff (${effOnWhite}) = ${ratio.toFixed(2)}:1 (< 4.5:1)`,
+    );
+  });
 });
