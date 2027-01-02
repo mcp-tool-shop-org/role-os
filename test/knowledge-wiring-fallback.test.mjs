@@ -13,8 +13,8 @@ import {
   retrieveForDispatch,
 } from "../src/knowledge/index.mjs";
 import { buildDispatchManifest } from "../src/dispatch.mjs";
-import { createPersistentRun, generateReport } from "../src/run.mjs";
-import { runCommand } from "../src/run-cmd.mjs";
+import { createPersistentRun, generateReport, reroute, refreshStepKnowledge } from "../src/run.mjs";
+import { runCommand, rerouteCommand } from "../src/run-cmd.mjs";
 
 const TMP_DIR = join(tmpdir(), `roleos-test-f29fb5f3-${process.pid}`);
 
@@ -430,5 +430,104 @@ describe("f29fb5f3: CLI autoConfigureKnowledge and per-step role-scoped retrieva
       console.log = origLog;
       process.chdir(prevCwd);
     }
+  });
+
+  it("48878eac: corrupt local DB or fixture degrades cleanly during autoConfigureKnowledge and createPersistentRun", async () => {
+    const corpusDb = join(TMP_DIR, ".claude", "knowledge", "corpus.db");
+    writeFileSync(corpusDb, "not-a-valid-sqlite-database", "utf8");
+    const throwingDbCore = {
+      CorpusStore: class BrokenDbStore {
+        constructor() { throw new Error("SQLITE_NOTADB: file is not a database"); }
+      },
+      ingestFixtureCorpus: () => {},
+      retrieve: async () => makeBundle(),
+    };
+
+    const dbRes = await autoConfigureKnowledge({ cwd: TMP_DIR, coreModule: throwingDbCore });
+    assert.equal(dbRes.configured, false);
+    assert.equal(dbRes.source, "corrupt-corpus");
+    assert.match(dbRes.error, /SQLITE_NOTADB/);
+    assert.equal(isKnowledgeConfigured(), false);
+
+    // createPersistentRun degrades cleanly without throwing when corpus.db is corrupt
+    const runWithCorruptDb = await createPersistentRun(
+      "Investigate payment webhook failures",
+      TMP_DIR,
+      { knowledgeCoreModule: throwingDbCore },
+    );
+    assert.ok(runWithCorruptDb.id.startsWith("run-"));
+    assert.equal(runWithCorruptDb.knowledge, null);
+
+    // Corrupt JSON fixture also degrades cleanly
+    rmSync(corpusDb, { force: true });
+    const corpusJson = join(TMP_DIR, ".claude", "knowledge", "corpus.json");
+    writeFileSync(corpusJson, "{ invalid json", "utf8");
+    const throwingFixtureCore = {
+      CorpusStore: class MemStore {},
+      ingestFixtureCorpus: () => { throw new SyntaxError("Unexpected token i in JSON"); },
+      retrieve: async () => makeBundle(),
+    };
+    const fixtureRes = await autoConfigureKnowledge({ cwd: TMP_DIR, coreModule: throwingFixtureCore });
+    assert.equal(fixtureRes.configured, false);
+    assert.equal(fixtureRes.source, "corrupt-corpus");
+    assert.match(fixtureRes.error, /Unexpected token/);
+  });
+
+  it("48878eac: reroute invalidates stale role knowledge and refreshStepKnowledge re-retrieves for the new role", async () => {
+    const fakeCore = {
+      CorpusStore: class FakeStore {
+        constructor(path) { this.path = path; }
+      },
+      ingestFixtureCorpus: () => {},
+      retrieve: async ({ roleId }) => makeBundle({
+        role_id: roleId,
+        selected: [makeChunk({ chunk_id: `chunk-${roleId}`, title: `Evidence for ${roleId}` })],
+      }),
+    };
+    writeFileSync(join(TMP_DIR, ".claude", "knowledge", "corpus.db"), "db", "utf8");
+
+    const run = await createPersistentRun(
+      "Investigate and harden the payment webhook signature verification",
+      TMP_DIR,
+      { knowledgeCoreModule: fakeCore },
+    );
+    const origRole0 = run.steps[0].role;
+    const origRoleId0 = origRole0.toLowerCase().replace(/\s+/g, "-");
+    assert.equal(run.steps[0].knowledge.retrieval_bundle.role_id, origRoleId0);
+    assert.equal(run.knowledge.retrieval_bundle.role_id, origRoleId0);
+
+    // Sync reroute clears stale step.knowledge and run.knowledge (for step 0) immediately
+    const targetRole = origRole0 === "Test Engineer" ? "Critic Reviewer" : "Test Engineer";
+    const targetRoleId = targetRole.toLowerCase().replace(/\s+/g, "-");
+    reroute(run, 0, targetRole, "Need specialized focus", TMP_DIR);
+    assert.equal(run.steps[0].role, targetRole);
+    assert.equal(run.steps[0].knowledge, null);
+    assert.equal(run.knowledge, null);
+
+    // Async refreshStepKnowledge attaches the NEW role's bundle (and updates run.knowledge for step 0)
+    const refreshed = await refreshStepKnowledge(run, 0, TMP_DIR, { knowledgeCoreModule: fakeCore });
+    assert.ok(refreshed);
+    assert.equal(refreshed.retrieval_bundle.role_id, targetRoleId);
+    assert.equal(run.steps[0].knowledge.retrieval_bundle.role_id, targetRoleId);
+    assert.equal(run.knowledge.retrieval_bundle.role_id, targetRoleId);
+
+    // CLI rerouteCommand also refreshes step knowledge when configured
+    const prevCwd = process.cwd();
+    const origLog = console.log;
+    console.log = () => {};
+    try {
+      process.chdir(TMP_DIR);
+      const nextRole = targetRole === "Test Engineer" ? "Critic Reviewer" : "Test Engineer";
+      await rerouteCommand(["0", nextRole, "CLI reroute refresh"]);
+    } finally {
+      console.log = origLog;
+      process.chdir(prevCwd);
+    }
+
+    // refreshStepKnowledge returns null cleanly when no corpus is configured
+    resetKnowledgeConfiguration();
+    rmSync(join(TMP_DIR, ".claude", "knowledge", "corpus.db"), { force: true });
+    assert.equal(await refreshStepKnowledge(run, 0, TMP_DIR), null);
+    assert.equal(await refreshStepKnowledge(run, 999, TMP_DIR), null);
   });
 });

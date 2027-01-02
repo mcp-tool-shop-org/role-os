@@ -1,6 +1,44 @@
 // @ts-check
 import { existsSync, mkdirSync, copyFileSync, readdirSync, readFileSync, writeFileSync, renameSync, unlinkSync } from "node:fs";
+import { mkdir, writeFile, rename, unlink } from "node:fs/promises";
 import { join, dirname, relative } from "node:path";
+
+/** @type {Set<string>} */
+const _ensuredDirs = new Set();
+const ENSURED_DIRS_MAX = 256;
+
+function markDirEnsured(dir) {
+  if (_ensuredDirs.size >= ENSURED_DIRS_MAX) _ensuredDirs.clear();
+  _ensuredDirs.add(dir);
+}
+
+/**
+ * Async atomic write of UTF-8 content via unique temp staging file + rename.
+ * Keeps the event loop responsive while preserving crash-safe replacement and
+ * Windows rename-over-existing fallback.
+ * @param {string} filePath
+ * @param {string} content
+ */
+export async function atomicWriteFileAsync(filePath, content) {
+  const dir = dirname(filePath);
+  if (!_ensuredDirs.has(dir)) {
+    await mkdir(dir, { recursive: true });
+    markDirEnsured(dir);
+  }
+  const tmp = `${filePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`;
+  await writeFile(tmp, content, "utf-8");
+  try {
+    await rename(tmp, filePath);
+  } catch (err) {
+    try {
+      await unlink(filePath).catch(() => {});
+      await rename(tmp, filePath);
+    } catch (err2) {
+      await unlink(tmp).catch(() => {});
+      throw err2 || err;
+    }
+  }
+}
 
 /**
  * Atomically write UTF-8 content to `filePath` via a unique temporary staging file and rename.

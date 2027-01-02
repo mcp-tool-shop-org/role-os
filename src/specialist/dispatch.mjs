@@ -33,7 +33,7 @@ import { gate, defaultClassifier } from "./gate.mjs";
 import { callSpecialist } from "./client.mjs";
 import {
   loadState,
-  saveState,
+  saveStateAsync,
   quotaStateFor,
   recordDispatch,
   incrementProbeCounter,
@@ -49,7 +49,7 @@ import {
   appendHaltEvent,
   resolveShadowConfig,
 } from "./shadow.mjs";
-import { logDispatchInput } from "./field-log.mjs";
+import { logDispatchInputAsync } from "./field-log.mjs";
 import { dirname, join, resolve } from "node:path";
 
 const DEFAULT_REGISTRY_PATH = ".role-os/specialists.json";
@@ -164,7 +164,7 @@ export async function dispatchSpecialist({
   if (stateLoadError) {
     const result = await claudeFn(input);
     try {
-      logDispatchInput(fieldLogPath, {
+      await logDispatchInputAsync(fieldLogPath, {
         role, ts: nowIso, traceId, route: "claude", source: "claude", input,
         verdict: result,
       });
@@ -237,7 +237,7 @@ export async function dispatchSpecialist({
   // below is fail-closed (not best-effort). The embedder is NOT pinned here — embedding
   // is deferred to analysis time.
   try {
-    logDispatchInput(fieldLogPath, {
+    await logDispatchInputAsync(fieldLogPath, {
       role, ts: nowIso, traceId, route: decision.route, source, input,
       verdict: result,
       score: source === "specialist" && specialistCall ? specialistCall.score : undefined,
@@ -261,7 +261,7 @@ export async function dispatchSpecialist({
     ...(specialistCall ? { specialist_call: stripVerdictFromCall(specialistCall) } : {}),
   };
 
-  await withStateLock(statePath, () => {
+  await withStateLock(statePath, async () => {
     let latest;
     try {
       latest = loadState(statePath);
@@ -291,7 +291,7 @@ export async function dispatchSpecialist({
     const haltMustPersist = getHalt(latest, role).halted;
     if (haltMustPersist) {
       try {
-        saveState(statePath, latest);
+        await saveStateAsync(statePath, latest);
       } catch (err) {
         receipt.persist_error = String(err && err.message ? err.message : err);
         const wrapped = new Error(`failed to persist specialist halt to ${statePath}: ${err.message}`);
@@ -302,7 +302,7 @@ export async function dispatchSpecialist({
         throw wrapped;
       }
     } else {
-      try { saveState(statePath, latest); } catch { /* best-effort for quota/probe counters */ }
+      try { await saveStateAsync(statePath, latest); } catch { /* best-effort for quota/probe counters */ }
     }
   });
 
@@ -339,7 +339,7 @@ export async function dispatchSpecialist({
     const settled = { fired: true, status: "settled", agreed, probes, rate, halt_triggered: shouldHalt };
 
     if (shouldHalt) {
-      await withStateLock(statePath, () => {
+      await withStateLock(statePath, async () => {
         // Reload latest state inside the serialized queue so concurrent dispatches never lose
         // quota/probe updates or drop a sticky halt.
         const fresh = loadState(statePath);
@@ -354,7 +354,7 @@ export async function dispatchSpecialist({
             specialist_summary, claude_summary,
           });
           try {
-            saveState(statePath, fresh);
+            await saveStateAsync(statePath, fresh);
           } catch (err) {
             receipt.persist_error = String(err && err.message ? err.message : err);
             const wrapped = new Error(`failed to persist specialist halt to ${statePath}: ${err.message}`);

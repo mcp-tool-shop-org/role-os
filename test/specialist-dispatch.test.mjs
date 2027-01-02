@@ -1,13 +1,14 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { dispatchSpecialist } from "../src/specialist/dispatch.mjs";
-import { saveRegistry, REGISTRY_SCHEMA } from "../src/specialist/registry.mjs";
+import { loadRegistry, saveRegistry, REGISTRY_SCHEMA } from "../src/specialist/registry.mjs";
 import { readEvents } from "../src/specialist/events.mjs";
-import { loadState, getHalt } from "../src/specialist/state.mjs";
+import { loadState, saveState, emptyState, getHalt } from "../src/specialist/state.mjs";
 import { readFieldInputs } from "../src/specialist/field-log.mjs";
+import { atomicWriteFileAsync } from "../src/fs-utils.mjs";
 
 function tmpDir() {
   const dir = mkdtempSync(join(tmpdir(), "roleos-specialist-dispatch-"));
@@ -616,6 +617,122 @@ describe("dispatchSpecialist — corrupt state fallback (458bb073)", () => {
       assert.equal(receipt.source, "claude");
       assert.equal(receipt.decision.reason, "state_unreadable");
       assert.match(receipt.decision.detail, /STATE_SCHEMA_MISMATCH/);
+    } finally { cleanup(); }
+  });
+});
+
+// ── Caching & async persistence without sacrificing invalidation or fail-closed safety (545236fb)
+
+describe("dispatchSpecialist — cached reads and async state/field persistence (545236fb)", () => {
+  it("reuses stat-cached registry & state across repeated dispatches and immediately reflects external edits", async () => {
+    const { paths, cleanup } = tmpDir();
+    try {
+      writeRegistry(paths.registry);
+      for (let i = 0; i < 6; i++) {
+        const { result, receipt } = await dispatchSpecialist({
+          role: "Verifier",
+          input: { claim: `c-${i}` },
+          claudeFn: async () => "claude-unused",
+          traceId: `t-cache-${i}`,
+          nowIso: NOW,
+          paths,
+          classifier: PASS,
+          httpFn: specialistOk(`verdict-${i}`),
+        });
+        assert.equal(result, `verdict-${i}`);
+        assert.equal(receipt.source, "specialist");
+      }
+
+      const st = loadState(paths.state);
+      assert.equal(st.dispatches.length, 6);
+      assert.equal(st.roles.Verifier.probe_counter, 6);
+
+      // Registry update via saveRegistry invalidates the cache immediately
+      writeRegistry(paths.registry, { entryOver: { active_version: null } });
+      const afterDeactivate = await dispatchSpecialist({
+        role: "Verifier",
+        input: { claim: "after-deactivate" },
+        claudeFn: async () => "claude-after-deactivate",
+        traceId: "t-cache-deact",
+        nowIso: NOW,
+        paths,
+        classifier: PASS,
+        httpFn: specialistOk("should-not-run"),
+      });
+      assert.equal(afterDeactivate.result, "claude-after-deactivate");
+      assert.equal(afterDeactivate.receipt.source, "claude");
+
+      // External state corruption still busts the cache and fails closed
+      writeRegistry(paths.registry);
+      writeFileSync(paths.state, "{corrupt-after-cache", "utf8");
+      const afterCorrupt = await dispatchSpecialist({
+        role: "Verifier",
+        input: { claim: "after-corrupt" },
+        claudeFn: async () => "claude-safe",
+        traceId: "t-cache-corrupt",
+        nowIso: NOW,
+        paths,
+        classifier: PASS,
+        httpFn: specialistOk("should-not-run"),
+      });
+      assert.equal(afterCorrupt.result, "claude-safe");
+      assert.equal(afterCorrupt.receipt.decision.reason, "state_unreadable");
+    } finally { cleanup(); }
+  });
+
+  it("covers loadRegistry cache-key/error/ENOENT branches, v1 state caching, and atomicWriteFileAsync overwrite/error cleanup", async () => {
+    const { dir, paths, cleanup } = tmpDir();
+    try {
+      // Missing registry (ENOENT) -> empty without errors
+      const missing = loadRegistry(join(dir, "missing-specialists.json"));
+      assert.equal(missing.byRole.size, 0);
+      assert.equal(missing.errors.length, 0);
+
+      // Corrupt JSON registry -> parse error, not cached
+      const badJsonPath = join(dir, "bad-json.json");
+      writeFileSync(badJsonPath, "{not-json", "utf8");
+      const parsedBad = loadRegistry(badJsonPath);
+      assert.ok(parsedBad.errors.length > 0);
+      assert.match(parsedBad.errors[0], /parse error/);
+
+      // Schema-invalid registry -> validation errors, not cached
+      const badSchemaPath = join(dir, "bad-schema.json");
+      writeFileSync(badSchemaPath, JSON.stringify({ schema: "wrong/v0", specialists: [] }), "utf8");
+      const invalidReg = loadRegistry(badSchemaPath);
+      assert.ok(invalidReg.errors.length > 0);
+
+      // Valid registry with allowedHosts array cache key (miss then hit)
+      writeRegistry(paths.registry);
+      const r1 = loadRegistry(paths.registry, { allowedHosts: ["127.0.0.1", "localhost"] });
+      const r2 = loadRegistry(paths.registry, { allowedHosts: ["localhost", "127.0.0.1"] });
+      assert.equal(r1.byRole.size, 1);
+      assert.equal(r2.byRole.get("Verifier").active_version, "v1");
+
+      // v1 state migration + cached hit + saveState error eviction
+      const v1Path = join(dir, "state-v1.json");
+      writeFileSync(
+        v1Path,
+        JSON.stringify({
+          schema: "roleos-specialist-state/v1",
+          roles: { Verifier: { dispatch_timestamps: [1000, 2000], probe_counter: 1, halt: null } },
+        }),
+        "utf8",
+      );
+      const s1 = loadState(v1Path);
+      const s2 = loadState(v1Path);
+      assert.equal(s1.dispatches.length, 2);
+      assert.equal(s2.dispatches.length, 2);
+
+      // atomicWriteFileAsync create, overwrite, and directory-target failure cleanup
+      const targetFile = join(dir, "nested", "out.json");
+      await atomicWriteFileAsync(targetFile, '{"v":1}\n');
+      await atomicWriteFileAsync(targetFile, '{"v":2}\n');
+      assert.equal(readFileSync(targetFile, "utf8"), '{"v":2}\n');
+
+      const dirTarget = join(dir, "cannot-overwrite-dir");
+      mkdirSync(dirTarget);
+      await assert.rejects(() => atomicWriteFileAsync(dirTarget, "fail"));
+      assert.throws(() => saveState(dirTarget, emptyState()));
     } finally { cleanup(); }
   });
 });

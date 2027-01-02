@@ -123,18 +123,36 @@ export async function autoConfigureKnowledge(opts = {}) {
   }
 
   if (resolvedDb) {
-    const store = new coreMod.CorpusStore(resolvedDb);
-    configureKnowledge({ store, retrieve: coreMod.retrieve });
-    return { configured: true, source: "db", corpusPath: resolvedDb };
+    try {
+      const store = new coreMod.CorpusStore(resolvedDb);
+      configureKnowledge({ store, retrieve: coreMod.retrieve });
+      return { configured: true, source: "db", corpusPath: resolvedDb };
+    } catch (err) {
+      return {
+        configured: false,
+        source: "corrupt-corpus",
+        corpusPath: resolvedDb,
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
   }
 
   if (typeof coreMod.ingestFixtureCorpus !== "function") {
     return { configured: false, source: "no-ingester" };
   }
-  const store = new coreMod.CorpusStore(":memory:");
-  coreMod.ingestFixtureCorpus(store, resolvedCorpus);
-  configureKnowledge({ store, retrieve: coreMod.retrieve });
-  return { configured: true, source: "fixture", corpusPath: resolvedCorpus };
+  try {
+    const store = new coreMod.CorpusStore(":memory:");
+    coreMod.ingestFixtureCorpus(store, resolvedCorpus);
+    configureKnowledge({ store, retrieve: coreMod.retrieve });
+    return { configured: true, source: "fixture", corpusPath: resolvedCorpus };
+  } catch (err) {
+    return {
+      configured: false,
+      source: "corrupt-corpus",
+      corpusPath: resolvedCorpus,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
 }
 
 /**

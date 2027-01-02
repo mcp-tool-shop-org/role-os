@@ -21,14 +21,56 @@
  * anti-collapse argument is meant to prevent).
  */
 
-import { readFileSync, existsSync } from "node:fs";
-import { atomicWriteFile } from "../fs-utils.mjs";
+import { readFileSync, statSync } from "node:fs";
+import { stat } from "node:fs/promises";
+import { resolve } from "node:path";
+import { atomicWriteFile, atomicWriteFileAsync } from "../fs-utils.mjs";
 
 export const STATE_SCHEMA = "roleos-specialist-state/v2";
 const STATE_SCHEMA_V1 = "roleos-specialist-state/v1";
 
 /** Default quota window (dispatches), matching the dispatcher's DEFAULT_WINDOW. */
 export const DEFAULT_WINDOW = 200;
+
+const STATE_CACHE_MAX = 64;
+/**
+ * Stat-keyed state cache so repeated `loadState()` calls in a dispatch avoid redundant
+ * `readFileSync` + `JSON.parse` when `specialist-state.json` is unchanged on disk, while
+ * any external edit or corruption busts the cache immediately (545236fb).
+ * @type {Map<string, { mtimeNs: bigint, ctimeNs: bigint, size: bigint, ino: bigint, state: StateFile }>}
+ */
+const _stateCache = new Map();
+
+/**
+ * Shallow-safe deep clone of StateFile so caller mutations never alias the cache.
+ * @param {StateFile} state
+ * @returns {StateFile}
+ */
+function cloneState(state) {
+  /** @type {Object<string, RoleState>} */
+  const roles = {};
+  for (const [role, slot] of Object.entries(state.roles || {})) {
+    roles[role] = {
+      probe_counter: slot.probe_counter,
+      halt: slot.halt ? { reason: slot.halt.reason, since: slot.halt.since } : null,
+    };
+  }
+  const dispatches = Array.isArray(state.dispatches)
+    ? state.dispatches.map((d) => ({ t: d.t, route: d.route }))
+    : [];
+  return { schema: state.schema, dispatches, roles };
+}
+
+function cacheStateEntry(absPath, st, state) {
+  if (_stateCache.size >= STATE_CACHE_MAX) _stateCache.clear();
+  _stateCache.set(absPath, {
+    mtimeNs: st.mtimeNs,
+    ctimeNs: st.ctimeNs,
+    size: st.size,
+    ino: st.ino,
+    state: cloneState(state),
+  });
+}
 
 /**
  * @typedef {object} DispatchRecord
@@ -54,28 +96,56 @@ export function emptyState() {
 }
 
 export function loadState(path) {
-  if (!existsSync(path)) return emptyState();
+  const absPath = resolve(path);
+  let st;
   try {
-    const raw = JSON.parse(readFileSync(path, "utf8"));
+    st = statSync(absPath, { bigint: true });
+  } catch (err) {
+    if (err && typeof err === "object" && "code" in err && (err.code === "ENOENT" || err.code === "ENOTDIR")) {
+      _stateCache.delete(absPath);
+      return emptyState();
+    }
+    throw err;
+  }
+
+  const cached = _stateCache.get(absPath);
+  if (
+    cached &&
+    cached.mtimeNs === st.mtimeNs &&
+    cached.ctimeNs === st.ctimeNs &&
+    cached.size === st.size &&
+    cached.ino === st.ino
+  ) {
+    return cloneState(cached.state);
+  }
+
+  try {
+    const raw = JSON.parse(readFileSync(absPath, "utf8"));
     // Tolerant v1 migration: a v1 file loads as v2 (old bare timestamps -> route "specialist")
     // instead of erroring; the migrated shape is persisted on the next saveState.
     if (raw && raw.schema === STATE_SCHEMA_V1 && typeof raw.roles === "object") {
-      return migrateV1(raw);
+      const migrated = migrateV1(raw);
+      cacheStateEntry(absPath, st, migrated);
+      return migrated;
     }
     if (!raw || raw.schema !== STATE_SCHEMA || typeof raw.roles !== "object") {
       // Refuse to silently accept a mis-shaped state file. Caller decides what to do.
+      _stateCache.delete(absPath);
       const err = new Error(`state file schema mismatch: got "${raw && raw.schema}", expected "${STATE_SCHEMA}"`);
-      err.code = "STATE_SCHEMA_MISMATCH";
+      /** @type {any} */ (err).code = "STATE_SCHEMA_MISMATCH";
       throw err;
     }
     raw.dispatches = (Array.isArray(raw.dispatches) ? raw.dispatches : [])
       .map(normalizeDispatchRecord)
       .filter(Boolean);
+    cacheStateEntry(absPath, st, raw);
     return raw;
   } catch (err) {
-    if (err.code === "STATE_SCHEMA_MISMATCH") throw err;
-    const wrapped = new Error(`state file parse error: ${err.message}`);
-    wrapped.code = "STATE_PARSE_ERROR";
+    _stateCache.delete(absPath);
+    if (err && typeof err === "object" && "code" in err && err.code === "STATE_SCHEMA_MISMATCH") throw err;
+    const msg = err instanceof Error ? err.message : String(err);
+    const wrapped = new Error(`state file parse error: ${msg}`);
+    /** @type {any} */ (wrapped).code = "STATE_PARSE_ERROR";
     throw wrapped;
   }
 }
@@ -110,7 +180,33 @@ function normalizeDispatchRecord(r) {
 }
 
 export function saveState(path, state) {
-  atomicWriteFile(path, JSON.stringify(state, null, 2) + "\n");
+  const absPath = resolve(path);
+  try {
+    atomicWriteFile(absPath, JSON.stringify(state, null, 2) + "\n");
+    const st = statSync(absPath, { bigint: true });
+    cacheStateEntry(absPath, st, state);
+  } catch (err) {
+    _stateCache.delete(absPath);
+    throw err;
+  }
+}
+
+/**
+ * Async variant of `saveState` used by `dispatchSpecialist` inside `withStateLock`
+ * to avoid blocking the event loop while preserving fail-closed atomic persistence.
+ * @param {string} path
+ * @param {StateFile} state
+ */
+export async function saveStateAsync(path, state) {
+  const absPath = resolve(path);
+  try {
+    await atomicWriteFileAsync(absPath, JSON.stringify(state, null, 2) + "\n");
+    const st = await stat(absPath, { bigint: true });
+    cacheStateEntry(absPath, st, state);
+  } catch (err) {
+    _stateCache.delete(absPath);
+    throw err;
+  }
 }
 
 /** Get or create a role's slot in the state object. Mutates and returns the slot. */

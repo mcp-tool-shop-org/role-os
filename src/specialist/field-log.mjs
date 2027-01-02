@@ -18,6 +18,7 @@
  */
 
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readSync, statSync } from "node:fs";
+import { appendFile, mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import { createHash } from "node:crypto";
 import { StringDecoder } from "node:string_decoder";
@@ -26,6 +27,9 @@ const READ_CHUNK_BYTES = 64 * 1024;
 const SUMMARY_CACHE_MAX = 256;
 /** @type {Map<string, { mtimeMs: number, size: number, value: object }>} */
 const summaryCache = new Map();
+/** @type {Set<string>} */
+const knownLogDirs = new Set();
+const KNOWN_DIRS_MAX = 256;
 
 /** Field inputs needed before the two-sample drift test is meaningful (Rabanser 2019). */
 export const DRIFT_MIN_SAMPLES = 100;
@@ -72,7 +76,7 @@ function verdictLabel(v) {
  * @param {*}      [obs.verdict]  the realized result/verdict (reduced to a categorical label)
  * @param {number} [obs.score]    the specialist's self-reported confidence in [0,1] (specialist source only)
  */
-export function logDispatchInput(path, { role, ts, traceId, route, source, input, verdict, score }) {
+function formatFieldRecord({ role, ts, traceId, route, source, input, verdict, score }) {
   const text = canonical(input);
   const truncated = text.length > FIELD_INPUT_MAX_CHARS;
   const label = verdictLabel(verdict);
@@ -89,8 +93,35 @@ export function logDispatchInput(path, { role, ts, traceId, route, source, input
     ...(label !== null ? { verdict: label } : {}),
     ...(typeof score === "number" ? { score } : {}),
   };
-  mkdirSync(dirname(path), { recursive: true });
-  appendFileSync(path, JSON.stringify(record) + "\n", "utf8");
+  return JSON.stringify(record) + "\n";
+}
+
+function rememberDir(dir) {
+  if (knownLogDirs.size >= KNOWN_DIRS_MAX) knownLogDirs.clear();
+  knownLogDirs.add(dir);
+}
+
+export function logDispatchInput(path, obs) {
+  const line = formatFieldRecord(obs);
+  const dir = dirname(path);
+  if (!knownLogDirs.has(dir)) {
+    mkdirSync(dir, { recursive: true });
+    rememberDir(dir);
+  }
+  appendFileSync(path, line, "utf8");
+}
+
+/**
+ * Async variant of `logDispatchInput` for non-blocking dispatch hot paths (545236fb).
+ */
+export async function logDispatchInputAsync(path, obs) {
+  const line = formatFieldRecord(obs);
+  const dir = dirname(path);
+  if (!knownLogDirs.has(dir)) {
+    await mkdir(dir, { recursive: true });
+    rememberDir(dir);
+  }
+  await appendFile(path, line, "utf8");
 }
 
 /**

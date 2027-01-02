@@ -137,6 +137,25 @@ let _counter = 0;
  *   scales steps per domain/component instead of using the static artifactFlow
  * @returns {PersistentRun}
  */
+async function retrieveStepKnowledge(role, taskText, produces) {
+  const roleId = role.toLowerCase().replace(/\s+/g, "-");
+  try {
+    const result = await retrieveForDispatch({
+      roleId,
+      taskText,
+      packetContextSummary: produces ? `Step artifact: ${produces}` : undefined,
+    });
+    return {
+      retrieval_bundle: result.bundle,
+      status: result.status,
+      ...(result.overlay_policy ? { overlay_policy: result.overlay_policy } : {}),
+    };
+  } catch (_e) {
+    // Retrieval failure is non-fatal — step proceeds without knowledge
+    return null;
+  }
+}
+
 export async function createPersistentRun(taskDescription, cwd, opts = {}) {
   if (!taskDescription || !taskDescription.trim()) {
     throw new Error("Task description required");
@@ -189,25 +208,12 @@ export async function createPersistentRun(taskDescription, cwd, opts = {}) {
   let knowledge = null;
   if (isKnowledgeConfigured()) {
     const byRoleId = new Map();
+    const trimmedTask = taskDescription.trim();
     for (const step of steps) {
       if (!step?.role) continue;
       const roleId = step.role.toLowerCase().replace(/\s+/g, "-");
       if (!byRoleId.has(roleId)) {
-        try {
-          const result = await retrieveForDispatch({
-            roleId,
-            taskText: taskDescription.trim(),
-            packetContextSummary: step.produces ? `Step artifact: ${step.produces}` : undefined,
-          });
-          byRoleId.set(roleId, {
-            retrieval_bundle: result.bundle,
-            status: result.status,
-            ...(result.overlay_policy ? { overlay_policy: result.overlay_policy } : {}),
-          });
-        } catch (_e) {
-          // Retrieval failure is non-fatal — step proceeds without knowledge
-          byRoleId.set(roleId, null);
-        }
+        byRoleId.set(roleId, await retrieveStepKnowledge(step.role, trimmedTask, step.produces));
       }
       step.knowledge = byRoleId.get(roleId) ?? null;
     }
@@ -610,6 +616,15 @@ export function reroute(run, stepIndex, newRole, reason, cwd) {
   const oldRole = step.role;
   step.role = newRole;
   step.guidance = buildStepGuidance(newRole, step.produces, null);
+  if (newRole !== oldRole) {
+    // Invalidate previous role's retrieval bundle & overlay policy so stale context never leaks
+    if ("knowledge" in step) {
+      step.knowledge = null;
+    }
+    if (stepIndex === 0 && "knowledge" in run) {
+      run.knowledge = null;
+    }
+  }
 
   run.interventions.push({
     type: "reroute",
@@ -628,6 +643,38 @@ export function reroute(run, stepIndex, newRole, reason, cwd) {
       runId: run.id,
     });
   }
+}
+
+/**
+ * Refresh a step's role-scoped knowledge after rerouting when a live corpus is available.
+ * Safe no-op when no corpus is configured or the corpus is unreadable.
+ * @param {PersistentRun} run
+ * @param {number} stepIndex
+ * @param {string} cwd
+ * @param {object} [opts]
+ */
+export async function refreshStepKnowledge(run, stepIndex, cwd, opts = {}) {
+  const step = run.steps[stepIndex];
+  if (!step?.role) return null;
+
+  if (!isKnowledgeConfigured()) {
+    await autoConfigureKnowledge({
+      cwd,
+      dbPath: opts.knowledgeDb,
+      corpusPath: opts.knowledgeCorpus,
+      corePath: opts.knowledgeCore,
+      coreModule: opts.knowledgeCoreModule,
+    });
+  }
+  if (!isKnowledgeConfigured()) return null;
+
+  const updated = await retrieveStepKnowledge(step.role, run.taskDescription, step.produces);
+  step.knowledge = updated;
+  if (stepIndex === 0) {
+    run.knowledge = updated;
+  }
+  saveRun(cwd, run);
+  return updated;
 }
 
 /**
